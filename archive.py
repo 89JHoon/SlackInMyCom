@@ -1,10 +1,13 @@
-import json, sqlite3, sys
+import json, sqlite3, sys, re, webbrowser
+from datetime import date
+from tkinter import ttk
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext
 
 test = "--test" in sys.argv
-db = sqlite3.connect(":memory:" if test else Path.home()/".slackinmycom.sqlite")
+demo = "--demo" in sys.argv
+db = sqlite3.connect(":memory:" if test or demo else Path.home()/".slackinmycom.sqlite")
 db.execute("CREATE TABLE IF NOT EXISTS archive(url TEXT PRIMARY KEY, channel TEXT, author TEXT, sent TEXT, body TEXT)")
 def ingest(raw):
     items = json.loads(raw)
@@ -22,32 +25,114 @@ def ingest(raw):
         db.executemany("INSERT OR REPLACE INTO archive VALUES(?,?,?,?,?)",rows)
     return len(rows)
 
-def search(q):
-    return db.execute("SELECT * FROM archive WHERE instr(lower(channel || ' ' || author || ' ' || sent || ' ' || body),lower(?)) ORDER BY sent DESC",(q,)).fetchall()
+
+def search(q="", channel="", start="", end=""):
+    for value in (start, end):
+        if value and date.fromisoformat(value).isoformat() != value:
+            raise ValueError
+    if start and end and start > end:
+        raise ValueError
+    return db.execute("""SELECT * FROM archive
+        WHERE (?='' OR channel=?) AND substr(sent,1,10) BETWEEN ? AND ?
+        AND instr(lower(channel || ' ' || author || ' ' || sent || ' ' || body),lower(?))
+        ORDER BY sent DESC, url""", (channel, channel, start, end or "9999-12-31", q)).fetchall()
+
+def permalink(url):
+    return bool(re.fullmatch(r"https://[a-z0-9-]+\.slack\.com/archives/[A-Z0-9]+/p[0-9]+(?:\?[^\s]*)?", url))
+
+if demo or test:
+    samples = [
+        dict(url=f"https://example.org/{i}",channel=c,author=a,sent=f"2026-12-{d}T10:30:00+09:00",body=b)
+        for i,(c,a,d,b) in enumerate([
+            ("공지","민지",18,"금요일 오후 3시에 프로젝트 발표가 있어요."),
+            ("개발","준호",19,"한글 검색 테스트를 마쳤어요."),
+            ("개발","수진",20,"발표 자료에 검색 화면을 넣을게요.")])]
+    ingest(json.dumps(samples))
 
 root = tk.Tk()
-root.title("SlackInMyCom   ·   로컬 보관함")
-root.geometry("820x600")
-bar = tk.Frame(root,bg="#352044",padx=16,pady=12)
+root.title("SlackInMyCom  ·  " + ("샘플 모드" if demo else "로컬 보관함"))
+root.geometry("1040x680")
+root.minsize(820,520)
+bar = tk.Frame(root,bg="#332342",padx=18,pady=14)
 bar.pack(fill="x")
-tk.Label(bar,text="SlackInMyCom",font=("Segoe UI",16,"bold"),fg="white",bg="#352044").pack(side="left")
-query = tk.StringVar()
-tk.Label(root,text="채널, 작성자, 날짜 또는 본문 검색").pack(anchor="w",padx=18,pady=6)
-tk.Entry(root,textvariable=query,font=("",12)).pack(fill="x",padx=18)
-view = scrolledtext.ScrolledText(root,wrap="word",padx=14,pady=10,font=("",11))
-view.pack(fill="both",expand=True,padx=18,pady=14)
-view.tag_config("meta",foreground="#006856",spacing1=10)
-view.tag_config("url",foreground="#53688b")
+tk.Label(bar,text="SlackInMyCom",font=("Segoe UI",16,"bold"),bg="#332342",fg="white").pack(side="left")
+tk.Label(bar,text="샘플 데이터" if demo else "로컬 보관함",bg="#332342",fg="#dfcdeb").pack(side="left",padx=16)
+filters = ttk.Frame(root,padding=14)
+filters.pack(fill="x")
+channel,query,start,end,status = [tk.StringVar() for _ in range(5)]
+all_label = "전체 채널"
+channels = ttk.Combobox(filters,textvariable=channel,state="readonly",width=17)
+for col,(label,widget) in enumerate([
+    ("채널",channels),("작성자 · 본문 검색",ttk.Entry(filters,textvariable=query)),
+    ("시작일 YYYY-MM-DD",ttk.Entry(filters,textvariable=start,width=17)),
+    ("종료일 YYYY-MM-DD",ttk.Entry(filters,textvariable=end,width=17))]):
+    ttk.Label(filters,text=label).grid(row=0,column=col,sticky="w",padx=4,pady=4)
+    widget.grid(row=1,column=col,sticky="ew",padx=4)
+filters.columnconfigure(1,weight=1)
+ttk.Label(root,textvariable=status,padding=(18,3)).pack(anchor="w")
+panel = ttk.Panedwindow(root,orient="vertical")
+panel.pack(fill="both",expand=True,padx=18,pady=10)
+top = ttk.Frame(panel)
+panel.add(top,weight=3)
+table = ttk.Treeview(top,columns=("date","channel","author","body"),show="headings",selectmode="browse",height=10)
+for key,title,width in zip(table["columns"],["보낸 시각","채널","작성자","메시지"],[150,125,110,440]):
+    table.heading(key,text=title,anchor="w")
+    table.column(key,width=width,stretch=key=="body")
+scroll = ttk.Scrollbar(top,command=table.yview)
+table.configure(yscrollcommand=scroll.set)
+scroll.pack(side="right",fill="y")
+table.pack(fill="both",expand=True)
+bottom = ttk.Frame(panel)
+panel.add(bottom,weight=2)
+detail = scrolledtext.ScrolledText(bottom,wrap="word",height=6,font=("",11),padx=12,pady=12)
+detail.pack(fill="both",expand=True)
+rows = []
+
+def selected():
+    ids = table.selection()
+    return rows[int(ids[0])] if ids else None
+
+def show(event=None):
+    row = selected()
+    detail.config(state="normal")
+    detail.delete("1.0","end")
+    if row:
+        url,c,a,s,b = row
+        detail.insert("end",f"#{c}   ·   {a}   ·   {s}\n\n{b}\n\n{url}")
+    detail.config(state="disabled")
+    link.config(state="normal" if row and permalink(row[0]) else "disabled")
+
+def open_link():
+    row = selected()
+    if row and permalink(row[0]):
+        webbrowser.open(row[0])
+
+link = ttk.Button(bottom,text="Slack에서 원문 열기",command=open_link)
+link.pack(anchor="e",pady=6)
+table.bind("<<TreeviewSelect>>",show)
+
 def refresh(*args):
-    rows = search(query.get().strip())
-    view.config(state="normal")
-    view.delete("1.0","end")
-    view.insert("end",f"{len(rows)}건" if rows or query.get() else "보관할 메시지가 담긴 JSON 파일을 가져오세요.")
-    for url,channel,author,sent,body in rows:
-        view.insert("end",f"\n#{channel}   {author}   {sent}\n","meta")
-        view.insert("end",body+"\n")
-        view.insert("end",url+"\n","url")
-    view.config(state="disabled")
+    table.delete(*table.get_children())
+    rows.clear()
+    try:
+        rows.extend(search(query.get().strip(),"" if channel.get()==all_label else channel.get(),
+                           start.get().strip(),end.get().strip()))
+    except ValueError:
+        status.set("날짜 형식과 시작일·종료일 순서를 확인하세요.")
+    else:
+        status.set(f"메시지 {len(rows):,}건" if rows else "표시할 메시지가 없습니다. 필터를 확인하거나 JSON을 가져오세요.")
+    for i,(_,c,a,s,b) in enumerate(rows):
+        table.insert("","end",iid=str(i),values=(s[:16].replace("T"," "),c,a," ".join(b.split())[:150]))
+    if rows:
+        table.selection_set("0")
+    show()
+
+def reset():
+    channels["values"]=[all_label]+[r[0] for r in db.execute("SELECT DISTINCT channel FROM archive ORDER BY channel")]
+    for var in (query,start,end):
+        if var.get():
+            var.set("")
+    channel.set(all_label)
 
 def load():
     name = filedialog.askopenfilename(filetypes=[("JSON","*.json")])
@@ -56,28 +141,36 @@ def load():
     try:
         count = ingest(Path(name).read_text(encoding="utf-8-sig"))
     except (ValueError,OSError,sqlite3.Error):
-        messagebox.showerror("가져오기 실패","파일과 필수 항목을 확인하세요. 변경 사항은 저장되지 않았습니다.")
+        messagebox.showerror("가져오기 실패","JSON 형식과 필수 항목을 확인하세요.")
         return
-    query.set("")
-    messagebox.showinfo("가져오기 완료",f"{count}건 처리 · 같은 원문 주소는 갱신했습니다.")
+    reset()
+    status.set(f"{count}건 처리 · 같은 주소는 갱신 · 총 {len(rows)}건")
 
-tk.Button(bar,text="JSON 가져오기",command=load).pack(side="right")
-query.trace_add("write",refresh)
-refresh()
+ttk.Button(filters,text="초기화",command=reset).grid(row=1,column=4,padx=4)
+ttk.Button(bar,text="JSON 가져오기",command=load).pack(side="right")
+for var in (channel,query,start,end):
+    var.trace_add("write",refresh)
+reset()
 if test:
-    sample = dict(url="https://example.org/1",channel="공지",author="예시",sent="2026-12-21",body="발표")
-    ingest(json.dumps([sample]))
-    sample["body"]="발표 수정"
-    ingest(json.dumps([sample]))
-    assert len(search("")) == len(search("수정")) == 1
+    ingest(json.dumps(samples))
+    assert len(search())==3
+    channel.set("개발")
+    query.set("검색")
+    start.set("2026-12-20")
+    end.set("2026-12-20")
+    assert len(rows)==1 and "수진" in detail.get("1.0","end")
+    end.set("2026-12-19")
+    assert not rows
+    reset()
+    assert len(rows)==3
+    assert permalink("https://team.slack.com/archives/C12/p123")
+    assert not permalink("https://team.slack.com.example.org/archives/C12/p123")
     try:
-        ingest(json.dumps([dict(sample,url="https://example.org/2"),{}]))
+        ingest(json.dumps([dict(samples[0],body="수정"),{}]))
     except ValueError:
-        assert len(search("")) == 1
+        assert not search("수정")
     else:
         raise AssertionError
-    query.set("발표")
-    assert "발표 수정" in view.get("1.0","end")
     root.destroy()
     print("PASS")
 else:
