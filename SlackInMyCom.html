@@ -1,0 +1,74 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>SlackInMyCom · 메시지 보관함</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#252036;font:15px/1.65 system-ui,sans-serif}header{background:#332342;color:white;padding:22px 5%;font-size:21px;font-weight:750}main{max-width:1000px;margin:auto;padding:20px}h1{font-size:26px;margin:0 0 8px}p{margin:6px 0 16px;color:#56576d}section,article{background:white;border:1px solid #e2e3ea;border-radius:14px;padding:20px;margin:12px 0}button,input,select{font:inherit;border:1px solid #ccd0da;padding:9px 13px;background:white;border-radius:8px;color:inherit;min-width:0}button{cursor:pointer;font-weight:650}button:hover{background:#eef4f5}button:disabled{opacity:.48;cursor:default}#pick{background:#006958;color:white;border-color:#006958}.row{display:flex;flex-wrap:wrap;gap:9px;align-items:center}#q{flex:1;min-width:180px}small,#status{color:#146759}#status{margin-top:12px}article div{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}article span{float:right;color:#666b7e;font-size:13px}a{color:#006958}textarea{width:100%;height:130px}label{font-size:13px}#count{margin:14px 0;font-weight:bold}select{max-width:240px}
+</style>
+<header>SlackInMyCom　<small style="color:#b8e6dc">내 메시지 보관함</small></header>
+<main><section><h1>필요한 대화를 내 컴퓨터에서 찾아보세요</h1>
+<p>처음이라면 샘플로 연습해 보세요. 실제 대화는 요청문을 복사해 Slack이 연결된 GPT에 붙여넣고, 받은 JSON 파일을 열면 됩니다.</p>
+<div class="row"><button id="sample">샘플로 연습</button><button id="copy">요청문 복사</button><button id="pick">메시지 파일 열기</button><button id="save" disabled>합친 파일 저장</button><button id="clear">화면 비우기</button></div>
+<input id="file" type="file" multiple accept=".json" hidden><textarea id="promptText" hidden aria-label="GPT 요청문"></textarea>
+<div id="status" role="status">이 페이지는 데이터를 전송하지 않습니다. 창을 닫으면 목록이 사라지니 원본 파일을 보관하세요.</div></section>
+<div class="row"><select id="channel" aria-label="채널"></select><input id="q" type="search" placeholder="작성자 또는 본문 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
+<div id="count"></div><div id="list"></div><button id="more" hidden>50건 더 보기</button>
+<p>메시지 파일은 암호화되지 않습니다. 회사의 보관 정책을 확인하고 동료에게는 이 HTML 파일만 전달하세요.</p></main>
+<script>
+const el=id=>document.getElementById(id), action=(id,fn)=>el(id).onclick=fn, say=t=>el('status').textContent=t
+let data=new Map(), demo=false, limit=50
+const request='Slack에서 [채널명]의 [시작일]부터 [종료일]까지 보관이 허용된 메시지를 찾아줘. 빈칸이 있으면 먼저 물어봐. UTF-8 JSON 배열 파일로 제공해 줘. 각 항목은 url(실제 Slack 메시지 고유 링크), channel(채널명), author(작성자), sent(한국 시각 YYYY-MM-DDTHH:MM:SS+09:00), body(본문) 다섯 개의 비어 있지 않은 문자열로 구성해 줘. 누락된 정보는 추측하지 말고 파일 밖에서 알려줘.'
+action('copy',async()=>{try{await navigator.clipboard.writeText(request);say('복사했습니다. GPT에 붙여넣고 채널과 기간을 지정하세요.')}catch{let t=el('promptText');t.hidden=false;t.value=request;t.select();say('선택된 요청문을 복사해 GPT에 붙여넣으세요.')}})
+function render(){
+ const [c,q,s,e]=['channel','q','start','end'].map(id=>el(id).value.trim().toLowerCase())
+ const hits=[...data.values()].filter(m=>(!c||m.channel.toLowerCase()===c)&&(!s||m.sent.slice(0,10)>=s)&&(!e||m.sent.slice(0,10)<=e)&&(m.author+' '+m.body).toLowerCase().includes(q)).sort((a,b)=>b.sent.localeCompare(a.sent))
+ el('count').textContent=(demo?'연습용 · ':'')+(s&&e&&s>e?'시작일과 종료일을 확인하세요':hits.length+'건 / 전체 '+data.size+'건')
+ el('save').disabled=demo||!data.size
+ el('more').hidden=hits.length<=limit
+ const list=el('list'); list.replaceChildren()
+ for(const m of hits.slice(0,limit)){
+  const card=document.createElement('article')
+  function add(tag,text){let n=document.createElement(tag);n.textContent=text;card.append(n);return n}
+  add('span',m.sent.slice(0,16).replace('T',' '));add('strong',m.author+'　');add('small','#'+m.channel);add('div',m.body)
+  if(/^https:\/\/[a-z0-9-]+\.slack\.com\/archives\/[A-Z0-9]+\/p\d+(?:\?\S*)?$/.test(m.url)){
+   const a=add('a','Slack에서 원문 열기 ↗');a.href=m.url;a.target='_blank';a.rel='noopener noreferrer'
+  }
+  list.append(card)
+ }
+}
+function reset(){
+ el('channel').replaceChildren(new Option('전체 채널',''))
+ for(const c of [...new Set([...data.values()].map(m=>m.channel))].sort())el('channel').add(new Option(c,c))
+ for(const id of ['q','start','end'])el(id).value=''
+ limit=50;render()
+}
+for(const id of ['q','start','end','channel'])el(id).oninput=()=>{limit=50;render()}
+action('reset',reset);action('more',()=>{limit+=50;render()})
+action('clear',()=>{data.clear();demo=false;reset();say('화면을 비웠습니다. 원본 파일은 그대로입니다.')})
+action('sample',()=>{
+ if(data.size&&!demo){say('현재 목록을 저장한 뒤 화면 비우기를 눌러 주세요.');return}
+ demo=true
+ ;['금요일에 발표가 있어요.','한글 검색을 테스트했어요.','발표 자료에 검색 화면을 넣을게요.'].forEach((body,i)=>data.set(i,{body,author:['민지','준호','수진'][i],channel:i?'개발':'공지',sent:'2026-12-'+(18+i)+'T10:30:00+09:00',url:''}))
+ reset();say('채널에서 개발을 고르고 발표를 검색해 보세요. 실제 파일을 열면 샘플은 자동으로 사라집니다.')
+})
+action('pick',()=>el('file').click())
+function merge(target,items){
+ if(!Array.isArray(items)||!items.length)throw Error()
+ for(const m of items){
+  if(!['url','author','channel','sent','body'].every(k=>typeof m?.[k]==='string'&&m[k].trim())||!m.url.startsWith('https://'))throw Error()
+  const {url,channel,author,sent,body}=m;target.set(url,{url,channel,author,sent,body})
+ }
+}
+el('file').onchange=async function(){
+ const files=[...this.files];this.value='';if(!files.length)return
+ try{
+  const batches=await Promise.all(files.map(async f=>JSON.parse((await f.text()).replace(/^\uFEFF/,''))))
+  const next=demo?new Map():new Map(data)
+  for(const batch of batches)merge(next,batch)
+  data=next;demo=false;reset();say('같은 원문 주소는 마지막 내용으로 갱신했습니다. 합친 파일 저장을 누르면 전체 목록을 내려받습니다.')
+ }catch{say('파일 형식을 확인하세요. 요청문으로 받은 JSON 배열이 필요합니다. 기존 목록은 유지됩니다.')}
+}
+action('save',()=>{
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify([...data.values()],null,2)],{type:'application/json'}));a.download='SlackInMyCom-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+})
+reset()
+</script></html>

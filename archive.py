@@ -1,3 +1,4 @@
+import subprocess
 import json, sqlite3, sys, re, webbrowser
 from datetime import date
 from tkinter import ttk
@@ -56,7 +57,11 @@ root.minsize(820,520)
 bar = tk.Frame(root,bg="#332342",padx=18,pady=14)
 bar.pack(fill="x")
 tk.Label(bar,text="SlackInMyCom",font=("Segoe UI",16,"bold"),bg="#332342",fg="white").pack(side="left")
-tk.Label(bar,text="샘플 데이터" if demo else "로컬 보관함",bg="#332342",fg="#dfcdeb").pack(side="left",padx=16)
+tk.Label(bar,text="연습용 · 종료 시 사라짐" if demo else "내 보관함",bg="#332342",fg="#dfcdeb").pack(side="left",padx=16)
+guide = tk.Frame(root,bg="#e7f4ef",padx=14,pady=10)
+guide.pack(fill="x")
+hint = "채널에서 개발을 선택하고 검색창에 발표를 입력해 보세요. 연습을 마치면 이 창을 닫으세요." if demo else "① 요청문 복사   →   ② Slack이 연결된 GPT에 붙여넣고 채널과 기간 입력   →   ③ 받은 파일 가져오기"
+tk.Label(guide,text=hint,bg="#e7f4ef",fg="#154638",anchor="w").pack(fill="x")
 filters = ttk.Frame(root,padding=14)
 filters.pack(fill="x")
 channel,query,start,end,status = [tk.StringVar() for _ in range(5)]
@@ -120,7 +125,7 @@ def refresh(*args):
     except ValueError:
         status.set("날짜 형식과 시작일·종료일 순서를 확인하세요.")
     else:
-        status.set(f"메시지 {len(rows):,}건" if rows else "표시할 메시지가 없습니다. 필터를 확인하거나 JSON을 가져오세요.")
+        status.set(f"메시지 {len(rows):,}건" if rows else "표시할 메시지가 없습니다. 필터를 초기화하거나 샘플로 연습해 보세요.")
     for i,(_,c,a,s,b) in enumerate(rows):
         table.insert("","end",iid=str(i),values=(s[:16].replace("T"," "),c,a," ".join(b.split())[:150]))
     if rows:
@@ -147,7 +152,26 @@ def load():
     status.set(f"{count}건 처리 · 같은 주소는 갱신 · 총 {len(rows)}건")
 
 ttk.Button(filters,text="초기화",command=reset).grid(row=1,column=4,padx=4)
-ttk.Button(bar,text="JSON 가져오기",command=load).pack(side="right")
+def practice():
+    args = [sys.executable]
+    if not getattr(sys, "frozen", False):
+        args.append(__file__)
+    subprocess.Popen(args + ["--demo"])
+
+def copy_request():
+    root.clipboard_clear()
+    root.clipboard_append(
+        "Slack에서 [채널명]의 [시작일]부터 [종료일]까지 내가 열람 가능한 메시지를 찾아줘. "
+        "대상이나 기간이 비어 있으면 먼저 물어봐. 보관이 허용된 범위에서 UTF-8 JSON 배열 파일로 제공해 줘. "
+        "각 항목은 url(실제 Slack 원문 고유 링크), channel(채널명), author(작성자), "
+        "sent(한국 시각 YYYY-MM-DDTHH:MM:SS+09:00), body(본문) 다섯 개의 비어 있지 않은 문자열로 구성해 줘. "
+        "누락되거나 잘린 내용은 추측하지 말고 파일 밖에서 수집 범위와 누락 사항을 알려줘.")
+    status.set("복사했습니다. GPT에 붙여넣고 대괄호 안을 채워 주세요.")
+
+if not demo:
+    ttk.Button(bar,text="파일 가져오기",command=load).pack(side="right",padx=4)
+    ttk.Button(bar,text="요청문 복사",command=copy_request).pack(side="right",padx=4)
+    ttk.Button(bar,text="샘플로 연습",command=practice).pack(side="right",padx=4)
 for var in (channel,query,start,end):
     var.trace_add("write",refresh)
 reset()
@@ -171,6 +195,7 @@ if test:
         assert not search("수정")
     else:
         raise AssertionError
+    root.update_idletasks()
     root.destroy()
     print("PASS")
 else:
