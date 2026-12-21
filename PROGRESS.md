@@ -12,3 +12,6 @@ GitHub main의 초기 커밋 a2e1ecf에는 README만 있었다. setup/windows에
 2. 기존 기술 스택과 DB 구조를 확인하고 실행 방법을 기록한다. Windows에서 가상 메시지로 중복 수집 방지와 한글 검색을 검증한다.
 3. 두 기기에서 같은 메시지를 조회할 방법을 결정한다. Git은 소스 관리에만 사용한다.
 4. 동료 배포 전에 계정별 인증과 데이터 분리, 워크스페이스 보관 정책, 설치 및 삭제 절차를 확인한다.
+demo.cmd 또는 python demo.py로 샘플을 조회한다. 실제 Slack 연결은 미구현이다. slack-manifest.json은 공개 채널 읽기용 사용자 권한만 요청한다.
+
+기존 GPT Slack 연결에서 사용자가 지정한 범위만 조회한다. 새 앱 설치는 필요 없다. SlackInMyCom.cmd 또는 python archive.py로 실행한다. JSON 배열의 각 객체는 url(고유 원문 링크), channel, author, sent(동일 시간대 ISO 날짜시각), body 문자열을 사용한다. 파일은 저장소 밖에 둔다. 같은 URL은 갱신한다. 사용자 홈의 .slackinmycom.sqlite에 평문 저장한다. 자동 동기화는 지원하지 않는다.
