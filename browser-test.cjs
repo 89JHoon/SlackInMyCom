@@ -1,7 +1,7 @@
 const fs=require('fs'),assert=require('assert')
 const src=fs.readFileSync(require('path').join(__dirname,'SlackInMyCom.html'),'utf8').split('<script>')[1].split('</script>')[0]
 class Element{style={};setAttribute(){} scrollIntoView(){} value='';children=[];append(...nodes){this.children.push(...nodes)} add(){} replaceChildren(){this.children=[];this.value=''} querySelector(){return this} focus(){}}
-const all={},document={getElementById:id=>all[id]??=new Element(),createElement:()=>new Element()},Option=class{}
+const all={},document={querySelector:()=>new Element(),getElementById:id=>all[id]??=new Element(),createElement:()=>new Element()},Option=class{}
 let saved=null; const confirm=()=>true,localStorage={getItem:()=>saved,setItem:(k,v)=>saved=v,removeItem:()=>saved=null};eval(src+`
 ;(async()=>{
 el('sample').onclick();assert.equal(data.size,4)
@@ -52,7 +52,7 @@ el('q').value='회의.pdf';render();assert.equal(el('list').children.length,2)
 const disk=new Map()
 fileDB={transaction(){
  const tx={objectStore:()=>({
-  put:(file,key)=>({result:disk.set(key,file)}),
+  getAllKeys:()=>({result:[...disk.keys()]}),add:(file,key)=>({result:disk.set(key,file)}),put:(file,key)=>({result:disk.set(key,file)}),
   delete:key=>({result:disk.delete(key)}),
   clear:()=>({result:disk.clear()})
  })}
@@ -72,5 +72,40 @@ await editCopy(key,{name:'회의.pdf'})
 await el('purge').onclick()
 assert.equal(disk.size,0)
 assert.equal(localCopies.size,0)
+const source=new Map()
+merge(source,[parent,reply])
+const bytes=new Uint8Array(4194307);bytes[4194306]=187
+const bundle=await createBundle(source,async()=>new File([bytes],'회의.pdf',{type:'application/pdf'}))
+assert.equal(bundle.count,1)
+const decoded=await unpack(bundle.blob)
+assert.equal(decoded.archive.get(reply.url).parentUrl,parent.url)
+assert(decoded.archive.get(reply.url).starred)
+assert.deepEqual(new Uint8Array(await decoded.copies.get(key).arrayBuffer()),bytes)
+await assert.rejects(unpack(bundle.blob.slice(0,-1)))
+await assert.rejects(unpack(new Blob([bundle.blob.slice(0,-1),'x'])))
+const missing=await createBundle(source,async()=>null)
+assert.equal(missing.count,0)
+assert.equal((await unpack(missing.blob)).archive.size,2)
+const restoreBackup=async()=>{
+ el('bundleInput').files=[bundle.blob]
+ await el('bundleInput').onchange()
+}
+el('clear').onclick();saved=null
+await restoreBackup()
+assert.equal(data.size,2);assert.equal(disk.size,1)
+const original=disk.get(key)
+data.get(parent.url).body='기존 내용';el('keep').onclick()
+await restoreBackup()
+assert.equal(data.get(parent.url).body,'기존 내용')
+assert.strictEqual(disk.get(key),original)
+const prior=saved
+disk.clear()
+const fn=storeOp
+storeOp=(mode,run)=>mode==='readwrite'?Promise.reject(Error('quota')):fn(mode,run)
+data.get(parent.url).body='저장 전'
+await restoreBackup()
+assert.equal(saved,prior)
+assert.equal(data.get(parent.url).body,'저장 전')
+storeOp=fn
 console.log('PASS')
 })()`)

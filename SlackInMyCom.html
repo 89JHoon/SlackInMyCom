@@ -66,7 +66,10 @@ article time{color:#737080}
 </section><details open><summary>이 브라우저의 보관함　<small id="stored"></small></summary>
 <p>개인 PC에서만 사용하세요. 이 브라우저를 쓰는 누구나 저장된 대화를 열 수 있습니다. 파일을 옮기거나 브라우저 데이터를 지우면 보관함을 잃을 수 있으니 원본도 보관하세요.</p>
 <div class="row"><button id="keep" disabled>전체 목록 보관</button><button id="restore" disabled>보관함 열기</button><button id="forget" disabled>보관함 삭제</button></div><p>오프라인 사본은 메시지와 별도로 이 브라우저에만 저장됩니다. JSON 백업에 포함되지 않습니다. 개인 PC에서만 사용하세요.</p>
-<div class="row"><span id="usage">오프라인 사본 확인 중</span><button id="purge" disabled>사본 전체 삭제</button></div></details></div>
+<div class="row"><span id="usage">오프라인 사본 확인 중</span><button id="purge" disabled>사본 전체 삭제</button></div><hr><strong>다른 컴퓨터로 옮기기</strong>
+<p>먼저 옮길 목록을 열어 주세요. 검색 필터와 관계없이 전체 목록과 연결된 오프라인 사본을 한 파일로 저장합니다. 링크만 있는 파일은 내용이 포함되지 않습니다.</p>
+<div class="row"><button id="bundle">메시지와 파일 백업</button><button id="loadBundle">백업 복원</button><input hidden type="file" id="bundleInput" accept=".simc"></div>
+<small>개인 PC에서 직접 만든 백업만 복원하세요. 백업 파일은 암호화되지 않습니다.</small></details></div>
 <div id="status" role="status"></div>
 <div id="list"></div><button id="more" hidden>이전 메시지 50건 더 보기</button>
 <p>동료에게는 대화 파일을 제외하고 HTML 파일만 전달하세요.</p></main>
@@ -107,7 +110,8 @@ function fileKey(m,f){
 function storeOp(mode,run){
  return new Promise((resolve,reject)=>{
   const tx=fileDB.transaction('copies',mode)
-  const req=run(tx.objectStore('copies'))
+  let req
+  try{req=run(tx.objectStore('copies'))}catch(err){tx.abort();reject(err);return}
   tx.oncomplete=()=>resolve(req.result)
   tx.onabort=()=>reject(tx.error)
  })
@@ -334,6 +338,122 @@ el('file').onchange=async function(){
 action('save',()=>{
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify([...data.values()],null,2)],{type:'application/json'}));a.download='SlackInMyCom-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 })
+const encoder=new TextEncoder()
+async function digest(blob){
+ const hash=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())
+ return Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')
+}
+function references(messages){
+ const refs=new Map()
+ for(const m of messages.values())for(const f of m.files||[])refs.set(fileKey(m,f),f.name)
+ return refs
+}
+async function createBundle(messages,read){
+ const refs=references(messages),parts=[],entries=[]
+ for(const [key,name] of refs){
+  const file=await read(key)
+  if(!file)continue
+  const hashes=[]
+  for(let i=0;i<file.size;i+=4194304)hashes.push(await digest(file.slice(i,i+4194304)))
+  entries.push({key,size:file.size,type:file.type,hashes})
+  parts.push(file)
+ }
+ const meta=new Blob([JSON.stringify({messages:[...messages.values()],entries})])
+ const prefix='SIMC1 '+meta.size+' '+await digest(meta)+'\n'
+ return {blob:new Blob([prefix,meta,...parts],{type:'application/octet-stream'}),count:entries.length,total:refs.size}
+}
+async function unpack(blob){
+ const line=(await blob.slice(0,128).text()).split('\n')[0]
+ const match=/^SIMC1 ([0-9]+) ([a-f0-9]{64})$/.exec(line)
+ if(!match)throw Error()
+ let offset=line.length+1+Number(match[1])
+ const meta=blob.slice(line.length+1,offset)
+ if(offset>blob.size||await digest(meta)!==match[2])throw Error()
+ const {messages,entries}=JSON.parse(await meta.text())
+ const archive=new Map(),copies=new Map()
+ merge(archive,messages)
+ if(archive.size!==messages.length||!Array.isArray(entries))throw Error()
+ const refs=references(archive)
+ for(const {key,size,type,hashes} of entries){
+  const name=refs.get(key)
+  if(!name||copies.has(key)||!Number.isSafeInteger(size)||size<0||offset+size>blob.size||
+     !Array.isArray(hashes)||hashes.length!==Math.ceil(size/4194304)||typeof type!=='string')throw Error()
+  const content=blob.slice(offset,offset+size)
+  for(let i=0;i<size;i+=4194304){
+   if(await digest(content.slice(i,i+4194304))!==hashes[i/4194304])throw Error()
+  }
+  copies.set(key,new File([content],name,{type}))
+  offset+=size
+ }
+ if(offset!==blob.size)throw Error()
+ return {archive,copies}
+}
+function combine(existing,incoming){
+ const merged=new Map(existing)
+ for(const [url,m] of incoming){
+  if(!merged.has(url)){merged.set(url,m);continue}
+  const old=merged.get(url),keys=references(new Map([[url,old]]))
+  const extra=m.files.filter(f=>!keys.has(fileKey(m,f)))
+  merged.set(url,{...old,starred:old.starred||m.starred,files:[...old.files,...extra]})
+ }
+ return merged
+}
+async function transfer(task){
+ const main=document.querySelector('main'),aside=document.querySelector('aside')
+ main.inert=aside.inert=true
+ say('메시지와 파일을 확인하고 있습니다…')
+ try{await task()}catch{say('처리하지 못했습니다. 백업 손상 여부와 브라우저 저장 공간을 확인하세요.')}
+ finally{main.inert=aside.inert=false}
+}
+action('bundle',()=>transfer(async()=>{
+ if(demo||!data.size)return say('먼저 실제 메시지 목록을 열어 주세요.')
+ if(!fileDB&&references(data).size)return say('사본 저장소를 열 수 없습니다. 브라우저 권한을 확인하세요.')
+ const {blob,count,total}=await createBundle(data,key=>storeOp('readonly',s=>s.get(key)))
+ if(!confirm('현재 목록 전체 '+data.size+'건과 오프라인 사본 '+count+'개를 백업합니다. 파일 정보만 포함되는 항목은 '+(total-count)+'개입니다. 암호화되지 않은 파일을 저장할까요?'))return say('백업을 취소했습니다.')
+ const a=node('a','')
+ a.download='SlackInMyCom-'+new Date().toISOString().slice(0,10)+'.simc'
+ a.href=URL.createObjectURL(blob);a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+ say('백업 다운로드를 요청했습니다. 내려받은 .simc 파일을 안전한 곳에 보관하세요.')
+}))
+action('loadBundle',()=>el('bundleInput').click())
+el('bundleInput').onchange=async function(){
+ const file=this.files[0];this.value=''
+ if(!file)return
+ await transfer(async()=>{
+  const {archive,copies}=await unpack(file)
+  if(copies.size&&!fileDB)return say('사본 저장소가 준비되지 않았습니다. 브라우저 권한을 확인하세요.')
+  const old=localStorage.getItem(storageKey)
+  const saved=new Map()
+  if(old)merge(saved,JSON.parse(old))
+  const base=demo?saved:combine(saved,data)
+  const merged=combine(base,archive)
+  const keys=new Set(copies.size?await storeOp('readonly',s=>s.getAllKeys()):[])
+  const fresh=[...copies].filter(([key])=>!keys.has(key))
+  const delta=merged.size-base.size
+  if(!confirm('백업에 메시지 '+archive.size+'건과 사본 '+copies.size+'개가 있습니다.\n새 메시지 '+delta+'건과 새 사본 '+fresh.length+'개를 추가하고 현재 목록과 합쳐 총 '+merged.size+'건을 이 브라우저에 평문으로 저장합니다.\n중복 시 기존 본문과 파일을 유지하고 즐겨찾기는 합칩니다. 복원할까요?'))return say('복원을 취소했습니다.')
+  if(localStorage.getItem(storageKey)!==old)return say('다른 탭에서 보관함이 변경됐습니다. 다시 시도하세요.')
+  const next=JSON.stringify([...merged.values()])
+  localStorage.setItem(storageKey,next)
+  try{
+   if(fresh.length)await storeOp('readwrite',s=>{
+    let req
+    for(const [key,copy] of fresh)req=s.add(copy,key)
+    return req
+   })
+  }catch(error){
+   if(localStorage.getItem(storageKey)===next){
+    if(old===null)localStorage.removeItem(storageKey)
+    else localStorage.setItem(storageKey,old)
+   }
+   throw error
+  }
+  for(const key of copies.keys())localCopies.set(key,true)
+  data=merged;demo=false;usage();reset();checkStorage();panel(false)
+  say('복원 완료 · 전체 메시지 '+data.size+'건 · 새 오프라인 사본 '+fresh.length+'개')
+ })
+}
+
 const storageKey='SlackInMyCom.archive.v1'
 let available=false
 function checkStorage(){

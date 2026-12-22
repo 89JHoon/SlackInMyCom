@@ -22,3 +22,4 @@ demo.cmd 또는 python demo.py로 샘플을 조회한다. 실제 Slack 연결은
 브라우저 버전에 스레드, 즐겨찾기, 첨부파일 메타데이터 관리 추가. node browser-test.cjs 통과. 실제 브라우저와 로그인된 Slack 파일 접근은 미검증.
 개발 완료 시 GitHub 푸시와 원격 확인을 기본 작업으로 기록했다. node browser-test.cjs와 python archive.py --test 통과.
 IndexedDB 오프라인 사본 연결, 이미지 미리보기, 내려받기, 삭제 추가. Node 모의 저장소와 Python 테스트 통과. 실제 브라우저 재시작 후 복원 및 다운로드는 미검증.
+SIMC1 메시지·첨부파일 통합 백업 및 병합 복원 구현. Node 모의 테스트에서 4MiB 경계, 잘린 파일 및 손상, 링크 전용, 중복 보존, 사본 쓰기 실패 시 메시지 복구 확인. Python 테스트 통과. 실기기 간 전송은 미검증.
