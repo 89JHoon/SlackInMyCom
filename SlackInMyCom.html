@@ -108,7 +108,7 @@ article time{color:#737080}
 <p>실제 목록을 열고 개인 폴더를 선택하세요. 지금 한 번, 이후 변경이 멈춘 지 3초 뒤에 전체 백업을 새 파일로 저장합니다. 이전 파일은 직접 정리하세요. 창을 닫거나 새로고침하면 다시 켜야 합니다.</p>
 <div class="row"><button id="autoStart">폴더 선택하고 켜기</button><button id="autoNow">지금 백업</button><button id="autoStop">자동 백업 끄기</button></div></details></div>
 <div id="autoState" role="status" style="font-size:13px;color:#4f4670;padding-top:8px"></div><div id="status" role="status"></div>
-<div id="list"></div><button id="more" hidden>이전 메시지 50건 더 보기</button>
+<div id="list"></div><button id="more" hidden>다음 메시지 50건 더 보기</button>
 <p>동료에게는 대화 파일을 제외하고 HTML 파일만 전달하세요.</p></main>
 <script>
 const el=id=>document.getElementById(id), action=(id,fn)=>el(id).onclick=fn, say=t=>el('status').textContent=t
@@ -421,7 +421,7 @@ function render(){
  }
  if(!hits.length)list.append(node('div',data.size?'조건에 맞는 메시지가 없습니다. 필터를 초기화해 보세요.':'샘플로 연습하거나 저장한 보관함을 열어 보세요.','empty'))
  let day=''
- for(const m of visible.slice(-limit)){
+ for(const m of visible.slice(0,limit)){
   if(day!==m.sent.slice(0,10)){
    day=m.sent.slice(0,10)
    list.append(node('div',day,'day'))
@@ -498,7 +498,7 @@ function reset(){
  limit=50;render()
 }
 for(const id of ['q','start','end','channel','author'])el(id).oninput=()=>{limit=50;render()}
-action('reset',()=>{const previous=mode;reset();mode=previous;render()});action('more',()=>{limit+=50;render();el('tools').scrollIntoView()})
+action('reset',()=>{const previous=mode;reset();mode=previous;render()});action('more',()=>{limit+=50;render()})
 action('clear',()=>{if(folder)stopAuto();data.clear();demo=false;reset();panel(true);say('화면을 비웠습니다. 원본 파일은 그대로입니다.')})
 action('sample',()=>{
  if(data.size&&!demo){say('현재 목록을 저장한 뒤 화면 비우기를 눌러 주세요.');return}
