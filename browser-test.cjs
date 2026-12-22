@@ -20,12 +20,14 @@ assert.equal(el('list').children[1].children[1].children[0].textContent,'수진'
 data.clear()
 for(let i=0;i<61;i++)data.set(i,{...m,sent:'2026-12-21T10:'+String(i).padStart(2,'0'),body:String(i)})
 reset();assert.equal(el('list').children.length,51)
-assert.equal(el('list').children[1].children[1].children[3].textContent,'0')
-assert.equal(el('list').children[50].children[1].children[3].textContent,'49')
+assert.equal(el('list').children[1].children[1].children[3].textContent,'11')
+assert.equal(el('list').children[50].children[1].children[3].textContent,'60')
 el('more').onclick()
 assert.equal(el('list').children.length,62)
 assert.equal(el('list').children[61].children[1].children[3].textContent,'60')
 assert.equal(el('list').children[1].children[1].children[3].textContent,'0')
+el('latest').onclick();assert.equal(el('list').children.length,51)
+assert.equal(el('list').children[1].children[1].children[3].textContent,'11')
 el('clear').onclick();el('sample').onclick()
 function findButton(root,label){
  if(root.onclick&&root.textContent===label)return root

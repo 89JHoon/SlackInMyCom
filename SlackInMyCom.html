@@ -34,7 +34,7 @@ article time{color:#737080}
 .day{display:flex;align-items:center;gap:12px;margin:18px 0 6px;font-weight:600;color:#615d70;font-size:13px}
 .day:before,.day:after{content:"";height:1px;background:#e6e4ec;flex:1}
 .empty{text-align:center;padding:36px 0;color:#777189}
-#more{margin:12px auto}
+main{overflow-anchor:none}#more{margin:12px auto}
 @media(max-width:760px){
  body{display:block;overflow:auto}aside{padding:12px}header{padding:0;font-size:17px}
  nav,aside h2,aside footer{display:none}main{padding:0 14px}#channel{display:block;max-width:100%}
@@ -80,7 +80,7 @@ article time{color:#737080}
 .message,.reactionRow{font-family:system-ui,"Segoe UI Emoji","Apple Color Emoji",sans-serif}
 </style>
 <aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="dashboard">대시보드</button><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button></div><h2>내 대화</h2><nav id="channels" aria-label="대화 목록"></nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
-<main><div id="tools"><div id="heading"><h1 id="title">전체 대화</h1><div id="count"></div><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
+<main><div id="tools"><div id="heading"><h1 id="title">전체 대화</h1><div id="count"></div><button id="latest" hidden>최신 ↓</button><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
 </div>
 <div id="drawer"><section><h2>필요한 대화를 내 컴퓨터에서 찾아보세요</h2>
 <p>처음이라면 샘플로 연습해 보세요. 이전 기록에 이어서 받으려면 아래 보관함을 먼저 열고 채널을 선택하세요.</p>
@@ -108,7 +108,7 @@ article time{color:#737080}
 <p>실제 목록을 열고 개인 폴더를 선택하세요. 지금 한 번, 이후 변경이 멈춘 지 3초 뒤에 전체 백업을 새 파일로 저장합니다. 이전 파일은 직접 정리하세요. 창을 닫거나 새로고침하면 다시 켜야 합니다.</p>
 <div class="row"><button id="autoStart">폴더 선택하고 켜기</button><button id="autoNow">지금 백업</button><button id="autoStop">자동 백업 끄기</button></div></details></div>
 <div id="autoState" role="status" style="font-size:13px;color:#4f4670;padding-top:8px"></div><div id="status" role="status"></div>
-<div id="list"></div><button id="more" hidden>다음 메시지 50건 더 보기</button>
+<button id="more" hidden>이전 메시지 50건 더 보기</button><div id="list"></div>
 <p>동료에게는 대화 파일을 제외하고 HTML 파일만 전달하세요.</p></main>
 <script>
 const el=id=>document.getElementById(id), action=(id,fn)=>el(id).onclick=fn, say=t=>el('status').textContent=t
@@ -190,6 +190,7 @@ action('copy',async()=>{
 function panel(open){
  if(open&&el('channel').value&&!demo)setupCollector(el('channel').value)
  el('drawer').hidden=!open
+ if(open&&typeof window!=='undefined')scrollBox().scrollTop=0
  el('manage').setAttribute('aria-expanded',String(open))
 }
 action('manage',()=>panel(el('drawer').hidden))
@@ -202,7 +203,7 @@ function node(tag,txt,cls){
 let mode='all'
 const expanded=new Set()
 for(const key of ['all','stars','files','dashboard'])action(key,()=>{
- mode=key;if(key!=='dashboard')el('channel').value='';if(data.size)panel(false);limit=50;render();el('tools').scrollIntoView()
+ mode=key;if(key!=='dashboard')el('channel').value='';if(data.size)panel(false);showRecent()
 })
 function fileLink(raw){
  try{
@@ -314,7 +315,7 @@ function sidebar(){
   const btn=node('button',name?conversationLabel(name):'전체 대화')
   btn.append(node('span',String(n)))
   btn.setAttribute('aria-pressed',String(el('channel').value===name))
-  btn.onclick=()=>{el('channel').value=name;el('channel').oninput();el('tools').scrollIntoView();nav.querySelector('[aria-pressed=true]').focus({preventScroll:true})}
+  btn.onclick=()=>{el('channel').value=name;el('channel').oninput();nav.querySelector('[aria-pressed=true]').focus({preventScroll:true})}
   nav.append(btn)
  }
 }
@@ -380,7 +381,7 @@ function dashboard(list,hits){
  table.append(head)
  for(const r of stats.rows){
   const tr=node('tr',''),first=node('td',''),link=node('button',conversationLabel(r.name))
-  link.onclick=()=>{mode='all';el('channel').value=r.name;limit=50;render();el('tools').scrollIntoView()}
+  link.onclick=()=>{mode='all';el('channel').value=r.name;showRecent()}
   const bar=node('i','')
   bar.style.width=(100*r.count/stats.rows[0].count)+'%'
   first.append(link,bar)
@@ -390,7 +391,49 @@ function dashboard(list,hits){
  wrap.append(table)
  list.append(wrap,node('p','현재 검색 조건 기준입니다. 메시지에 답글이 포함되며 파일 수는 첨부 항목 수입니다. 채널명을 누르면 대화가 열립니다.'))
 }
+function scrollBox(){
+ return window.matchMedia('(max-width:760px)').matches?document.scrollingElement:document.querySelector('main')
+}
+let scrollVersion=0
+function showRecent(){
+ limit=50
+ render()
+ const version=++scrollVersion
+ if(typeof window==='undefined')return
+ requestAnimationFrame(()=>{
+  if(version!==scrollVersion)return
+  const box=scrollBox()
+  box.scrollTop=mode==='dashboard'||!el('drawer').hidden?0:box.scrollHeight
+ })
+}
+function older(){
+ if(el('more').hidden)return
+ const first=el('list').querySelector('article')
+ const before=first?.getBoundingClientRect?.().top
+ const box=typeof window==='undefined'?null:scrollBox()
+ const anchor=first?.dataset?.url
+ const top=box?.scrollTop
+ limit+=50
+ render()
+ if(!box||!anchor)return
+ const same=Array.from(el('list').children).find(n=>n.dataset.url===anchor)
+ if(same)box.scrollTop=top+same.getBoundingClientRect().top-before
+}
+if(typeof window!=='undefined'){
+ let previous=0
+ function onScroll(){
+  const box=scrollBox(),y=box.scrollTop
+  const up=y<previous
+  previous=y
+  if(!up||!el('drawer').hidden||el('more').hidden)return
+  const edge=box===document.scrollingElement?0:el('tools').getBoundingClientRect().bottom
+  if(el('more').getBoundingClientRect().top>=edge-80)older()
+ }
+ window.addEventListener('scroll',onScroll,{passive:true})
+ document.querySelector('main').addEventListener('scroll',onScroll,{passive:true})
+}
 function render(){
+ el('latest').hidden=mode==='dashboard'||!data.size
  for(const url of previewUrls)URL.revokeObjectURL(url)
  previewUrls.clear()
  const channel=el('channel').value
@@ -421,7 +464,7 @@ function render(){
  }
  if(!hits.length)list.append(node('div',data.size?'조건에 맞는 메시지가 없습니다. 필터를 초기화해 보세요.':'샘플로 연습하거나 저장한 보관함을 열어 보세요.','empty'))
  let day=''
- for(const m of visible.slice(0,limit)){
+ for(const m of visible.slice(-limit)){
   if(day!==m.sent.slice(0,10)){
    day=m.sent.slice(0,10)
    list.append(node('div',day,'day'))
@@ -430,6 +473,7 @@ function render(){
  }
  function messageCard(m,nested){
   const card=node('article',''),content=node('div','')
+  if(card.dataset)card.dataset.url=m.url
   const avatar=node('div',Array.from(m.author)[0],'avatar')
   avatar.style.background=['#e7dafa','#ccefe7','#ffe2ce','#d9e7ff'][m.author.codePointAt(0)%4]
   card.append(avatar,content)
@@ -495,10 +539,11 @@ function reset(){
  el('author').replaceChildren(new Option('모든 작성자',''))
  for(const name of [...new Set([...data.values()].map(m=>m.author))].sort((a,b)=>a.localeCompare(b,'ko')))el('author').add(new Option(name,name))
  for(const id of ['q','start','end','author'])el(id).value=''
- limit=50;render()
+ showRecent()
 }
-for(const id of ['q','start','end','channel','author'])el(id).oninput=()=>{limit=50;render()}
-action('reset',()=>{const previous=mode;reset();mode=previous;render()});action('more',()=>{limit+=50;render()})
+for(const id of ['q','start','end','channel','author'])el(id).oninput=()=>{showRecent()}
+action('reset',()=>{const previous=mode;reset();mode=previous;render()});action('more',older)
+action('latest',()=>{panel(false);showRecent()})
 action('clear',()=>{if(folder)stopAuto();data.clear();demo=false;reset();panel(true);say('화면을 비웠습니다. 원본 파일은 그대로입니다.')})
 action('sample',()=>{
  if(data.size&&!demo){say('현재 목록을 저장한 뒤 화면 비우기를 눌러 주세요.');return}
