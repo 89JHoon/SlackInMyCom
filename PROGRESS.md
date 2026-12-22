@@ -18,3 +18,4 @@ demo.cmd 또는 python demo.py로 샘플을 조회한다. 실제 Slack 연결은
 채널·기간 필터, 전문 보기, Slack 링크 열기 추가. demo.cmd도 archive.py --demo를 사용한다. Windows에서 python archive.py --test 통과. macOS와 실제 Slack 링크 이동은 미검증.
 동료 배포용 HTML 추가. JS 모의 화면 테스트 및 Python 소스 테스트 수행. PyInstaller 6.22.3 빌드는 이 PC의 앱 제어 정책으로 실행 차단. 브라우저 수동 확인과 서명된 빌드 검증 필요.
 브라우저 선택 저장과 복원, 삭제 추가. 가상 데이터 Node 모의 테스트 통과. 로컬 파일 브라우저 검증은 정책으로 차단됨.
+채널 사이드바와 날짜별 대화 보기 추가. Node 모의 테스트로 채널과 검색 조합, 61건 페이지 확장, 보관과 복원 검증. 브라우저 시각 검증은 미완료.

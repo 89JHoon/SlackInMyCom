@@ -3,36 +3,114 @@
 <title>SlackInMyCom · 메시지 보관함</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#252036;font:15px/1.65 system-ui,sans-serif}header{background:#332342;color:white;padding:22px 5%;font-size:21px;font-weight:750}main{max-width:1000px;margin:auto;padding:20px}h1{font-size:26px;margin:0 0 8px}p{margin:6px 0 16px;color:#56576d}section,article{background:white;border:1px solid #e2e3ea;border-radius:14px;padding:20px;margin:12px 0}button,input,select{font:inherit;border:1px solid #ccd0da;padding:9px 13px;background:white;border-radius:8px;color:inherit;min-width:0}button{cursor:pointer;font-weight:650}button:hover{background:#eef4f5}button:disabled{opacity:.48;cursor:default}#pick{background:#006958;color:white;border-color:#006958}.row{display:flex;flex-wrap:wrap;gap:9px;align-items:center}#q{flex:1;min-width:180px}small,#status{color:#146759}#status{margin-top:12px}article div{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}article span{float:right;color:#666b7e;font-size:13px}a{color:#006958}textarea{width:100%;height:130px}label{font-size:13px}#count{margin:14px 0;font-weight:bold}select{max-width:240px}
-details{background:#ede9f4;padding:14px 20px;border-radius:14px;margin:16px 0}summary{cursor:pointer;font-weight:700}details p{font-size:14px;margin:6px 0 12px}#forget{color:#98384a}button:focus-visible{outline:3px solid #008476}</style>
-<header>SlackInMyCom　<small style="color:#b8e6dc">내 메시지 보관함</small></header>
-<main><section><h1>필요한 대화를 내 컴퓨터에서 찾아보세요</h1>
+details{background:#ede9f4;padding:14px 20px;border-radius:14px;margin:16px 0}summary{cursor:pointer;font-weight:700}details p{font-size:14px;margin:6px 0 12px}#forget{color:#98384a}button:focus-visible{outline:3px solid #008476}
+body{height:100dvh;display:grid;grid-template-columns:250px minmax(0,1fr);background:white;overflow:hidden}
+aside{background:#281d3d;color:#f7f4ff;padding:24px 14px;overflow:auto;display:flex;flex-direction:column}
+header{background:none;padding:0 8px 23px;font-size:19px;letter-spacing:-.6px}
+header b{display:inline-block;background:#bcf3dd;color:#223d3a;border-radius:10px;padding:2px 10px;margin-right:8px}
+aside h2{font-size:13px;color:#cbbfe0;padding:10px;margin:8px 0}
+nav button{display:flex;width:100%;align-items:center;text-align:left;color:white;border:0;background:transparent;padding:9px 12px;font-weight:500;overflow-wrap:anywhere}
+nav button:hover{background:#423455}nav button[aria-pressed=true]{background:#58447b}
+nav span{margin-left:auto;padding-left:8px;color:#ded3f1;font-size:12px}
+aside footer{margin-top:auto;padding:18px 12px 0;color:#c7bddb;font-size:12px}
+main{margin:0;max-width:none;overflow:auto;min-width:0;padding:0 30px 24px}
+#tools{position:sticky;top:0;background:white;z-index:1;padding:17px 0 14px;border-bottom:1px solid #dddce5}
+#heading{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+#heading h1{font-size:21px;margin:0;overflow-wrap:anywhere}
+#count{font-size:13px;margin:0;color:#656478;font-weight:500}
+#manage{margin-left:auto;background:#006958;color:white}
+#tools input,#tools button,section button,details button{font-size:14px;padding:7px 10px}
+#q{background:#f6f5fa}
+#channel{display:none}
+section{background:#f8f7fc;border:0;margin:14px 0}section h2{font-size:18px;margin:0}
+#status{font-size:13px;margin:8px 0}
+article{border:none;border-radius:7px;margin:0;padding:11px 8px;display:grid;grid-template-columns:40px minmax(0,1fr);gap:13px}
+article:hover{background:#f8f8fc}
+article div{margin:0;white-space:normal}
+article .avatar{border-radius:12px;height:40px;display:grid;place-items:center;font-weight:bold;color:#34234d}
+article .message{white-space:pre-wrap;line-height:1.7}
+article time,article small,article a{font-size:12px;margin-left:10px}
+article time{color:#737080}
+.day{display:flex;align-items:center;gap:12px;margin:18px 0 6px;font-weight:600;color:#615d70;font-size:13px}
+.day:before,.day:after{content:"";height:1px;background:#e6e4ec;flex:1}
+.empty{text-align:center;padding:36px 0;color:#777189}
+#more{margin:12px auto}
+@media(max-width:760px){
+ body{display:block;overflow:auto}aside{padding:12px}header{padding:0;font-size:17px}
+ nav,aside h2,aside footer{display:none}main{padding:0 14px}#channel{display:block;max-width:100%}
+ #tools{position:static}#heading{gap:6px}#heading h1{font-size:17px}
+ #tools label{display:flex;flex:1;flex-direction:column;min-width:120px}article{padding:10px 0;gap:8px}
+}
+</style>
+<aside><header><b>S</b>SlackInMyCom</header><h2>내 채널</h2><nav id="channels" aria-label="채널 목록"></nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
+<main><div id="tools"><div id="heading"><h1 id="title">전체 채널</h1><div id="count"></div><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><input id="q" type="search" placeholder="작성자 또는 본문 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
+</div>
+<div id="drawer"><section><h2>필요한 대화를 내 컴퓨터에서 찾아보세요</h2>
 <p>처음이라면 샘플로 연습해 보세요. 실제 대화는 요청문을 복사해 Slack이 연결된 GPT에 붙여넣고, 받은 JSON 파일을 열면 됩니다.</p>
 <div class="row"><button id="sample">샘플로 연습</button><button id="copy">요청문 복사</button><button id="pick">메시지 파일 열기</button><button id="save" disabled>합친 파일 저장</button><button id="clear">화면 비우기</button></div>
 <input id="file" type="file" multiple accept=".json" hidden><textarea id="promptText" hidden aria-label="GPT 요청문"></textarea>
-<div id="status" role="status">자동 저장은 꺼져 있습니다. 파일을 열고 아래에서 보관 여부를 선택하세요.</div></section>
-<details open><summary>이 브라우저의 보관함　<small id="stored"></small></summary>
+</section><details open><summary>이 브라우저의 보관함　<small id="stored"></small></summary>
 <p>개인 PC에서만 사용하세요. 이 브라우저를 쓰는 누구나 저장된 대화를 열 수 있습니다. 파일을 옮기거나 브라우저 데이터를 지우면 보관함을 잃을 수 있으니 원본도 보관하세요.</p>
-<div class="row"><button id="keep" disabled>전체 목록 보관</button><button id="restore" disabled>보관함 열기</button><button id="forget" disabled>보관함 삭제</button></div></details>
-<div class="row"><select id="channel" aria-label="채널"></select><input id="q" type="search" placeholder="작성자 또는 본문 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
-<div id="count"></div><div id="list"></div><button id="more" hidden>50건 더 보기</button>
-<p>메시지 파일은 암호화되지 않습니다. 회사의 보관 정책을 확인하고 동료에게는 이 HTML 파일만 전달하세요.</p></main>
+<div class="row"><button id="keep" disabled>전체 목록 보관</button><button id="restore" disabled>보관함 열기</button><button id="forget" disabled>보관함 삭제</button></div></details></div>
+<div id="status" role="status"></div>
+<div id="list"></div><button id="more" hidden>이전 메시지 50건 더 보기</button>
+<p>동료에게는 대화 파일을 제외하고 HTML 파일만 전달하세요.</p></main>
 <script>
 const el=id=>document.getElementById(id), action=(id,fn)=>el(id).onclick=fn, say=t=>el('status').textContent=t
 let data=new Map(), demo=false, limit=50
 const request='Slack에서 [채널명]의 [시작일]부터 [종료일]까지 보관이 허용된 메시지를 찾아줘. 빈칸이 있으면 먼저 물어봐. UTF-8 JSON 배열 파일로 제공해 줘. 각 항목은 url(실제 Slack 메시지 고유 링크), channel(채널명), author(작성자), sent(한국 시각 YYYY-MM-DDTHH:MM:SS+09:00), body(본문) 다섯 개의 비어 있지 않은 문자열로 구성해 줘. 누락된 정보는 추측하지 말고 파일 밖에서 알려줘.'
 action('copy',async()=>{try{await navigator.clipboard.writeText(request);say('복사했습니다. GPT에 붙여넣고 채널과 기간을 지정하세요.')}catch{let t=el('promptText');t.hidden=false;t.value=request;t.select();say('선택된 요청문을 복사해 GPT에 붙여넣으세요.')}})
+function panel(open){
+ el('drawer').hidden=!open
+ el('manage').setAttribute('aria-expanded',String(open))
+}
+action('manage',()=>panel(el('drawer').hidden))
+function node(tag,txt,cls){
+ const n=document.createElement(tag)
+ n.textContent=txt
+ n.className=cls||''
+ return n
+}
+function sidebar(){
+ const counts=new Map([['',data.size]])
+ for(const m of data.values())counts.set(m.channel,(counts.get(m.channel)||0)+1)
+ const nav=el('channels')
+ nav.replaceChildren()
+ for(const [name,n] of counts){
+  const btn=node('button',name?'#  '+name:'전체 채널')
+  btn.append(node('span',String(n)))
+  btn.setAttribute('aria-pressed',String(el('channel').value===name))
+  btn.onclick=()=>{el('channel').value=name;el('channel').oninput();el('tools').scrollIntoView();nav.querySelector('[aria-pressed=true]').focus({preventScroll:true})}
+  nav.append(btn)
+ }
+}
 function render(){
- const [c,q,s,e]=['channel','q','start','end'].map(id=>el(id).value.trim().toLowerCase())
- const hits=[...data.values()].filter(m=>(!c||m.channel.toLowerCase()===c)&&(!s||m.sent.slice(0,10)>=s)&&(!e||m.sent.slice(0,10)<=e)&&(m.author+' '+m.body).toLowerCase().includes(q)).sort((a,b)=>b.sent.localeCompare(a.sent))
+ const channel=el('channel').value
+ el('title').textContent=channel?'# '+channel:'전체 채널'
+ sidebar()
+ const [q,s,e]=['q','start','end'].map(id=>el(id).value.trim().toLowerCase())
+ const hits=[...data.values()].filter(m=>(!channel||m.channel===channel)&&(!s||m.sent.slice(0,10)>=s)&&(!e||m.sent.slice(0,10)<=e)&&(m.author+' '+m.body).toLowerCase().includes(q)).sort((a,b)=>a.sent.localeCompare(b.sent))
  el('count').textContent=(demo?'연습용 · ':'')+(s&&e&&s>e?'시작일과 종료일을 확인하세요':hits.length+'건 / 전체 '+data.size+'건')
  el('keep').disabled=demo||!data.size||!available
  el('save').disabled=demo||!data.size
  el('more').hidden=hits.length<=limit
  const list=el('list'); list.replaceChildren()
- for(const m of hits.slice(0,limit)){
-  const card=document.createElement('article')
-  function add(tag,text){let n=document.createElement(tag);n.textContent=text;card.append(n);return n}
-  add('span',m.sent.slice(0,16).replace('T',' '));add('strong',m.author+'　');add('small','#'+m.channel);add('div',m.body)
+ if(!hits.length)list.append(node('div',data.size?'조건에 맞는 메시지가 없습니다. 필터를 초기화해 보세요.':'샘플로 연습하거나 저장한 보관함을 열어 보세요.','empty'))
+ let day=''
+ for(const m of hits.slice(-limit)){
+  if(day!==m.sent.slice(0,10)){
+   day=m.sent.slice(0,10)
+   list.append(node('div',day,'day'))
+  }
+  const card=node('article',''),content=node('div','')
+  const avatar=node('div',Array.from(m.author)[0],'avatar')
+  avatar.style.background=['#e7dafa','#ccefe7','#ffe2ce','#d9e7ff'][m.author.codePointAt(0)%4]
+  card.append(avatar,content)
+  function add(tag,text){let n=node(tag,text);content.append(n);return n}
+  add('strong',m.author)
+  if(!channel)add('small','#'+m.channel)
+  add('time',m.sent.slice(11,16))
+  add('div',m.body).className='message'
   if(/^https:\/\/[a-z0-9-]+\.slack\.com\/archives\/[A-Z0-9]+\/p\d+(?:\?\S*)?$/.test(m.url)){
    const a=add('a','Slack에서 원문 열기 ↗');a.href=m.url;a.target='_blank';a.rel='noopener noreferrer'
   }
@@ -46,13 +124,13 @@ function reset(){
  limit=50;render()
 }
 for(const id of ['q','start','end','channel'])el(id).oninput=()=>{limit=50;render()}
-action('reset',reset);action('more',()=>{limit+=50;render()})
-action('clear',()=>{data.clear();demo=false;reset();say('화면을 비웠습니다. 원본 파일은 그대로입니다.')})
+action('reset',reset);action('more',()=>{limit+=50;render();el('tools').scrollIntoView()})
+action('clear',()=>{data.clear();demo=false;reset();panel(true);say('화면을 비웠습니다. 원본 파일은 그대로입니다.')})
 action('sample',()=>{
  if(data.size&&!demo){say('현재 목록을 저장한 뒤 화면 비우기를 눌러 주세요.');return}
  demo=true
  ;['금요일에 발표가 있어요.','한글 검색을 테스트했어요.','발표 자료에 검색 화면을 넣을게요.'].forEach((body,i)=>data.set(i,{body,author:['민지','준호','수진'][i],channel:i?'개발':'공지',sent:'2026-12-'+(18+i)+'T10:30:00+09:00',url:''}))
- reset();say('채널에서 개발을 고르고 발표를 검색해 보세요. 실제 파일을 열면 샘플은 자동으로 사라집니다.')
+ reset();panel(false);say('채널에서 개발을 고르고 발표를 검색해 보세요. 실제 파일을 열면 샘플은 자동으로 사라집니다.')
 })
 action('pick',()=>el('file').click())
 function merge(target,items){
@@ -68,7 +146,7 @@ el('file').onchange=async function(){
   const batches=await Promise.all(files.map(async f=>JSON.parse((await f.text()).replace(/^\uFEFF/,''))))
   const next=demo?new Map():new Map(data)
   for(const batch of batches)merge(next,batch)
-  data=next;demo=false;reset();say('같은 원문 주소는 마지막 내용으로 갱신했습니다. 합친 파일 저장을 누르면 전체 목록을 내려받습니다.')
+  data=next;demo=false;reset();panel(false);say('같은 원문 주소는 마지막 내용으로 갱신했습니다. 파일 · 보관함에서 전체 목록을 저장하세요.')
  }catch{say('파일 형식을 확인하세요. 요청문으로 받은 JSON 배열이 필요합니다. 기존 목록은 유지됩니다.')}
 }
 action('save',()=>{
@@ -104,7 +182,7 @@ action('restore',()=>{
   const saved=new Map()
   merge(saved,JSON.parse(localStorage.getItem(storageKey)))
   if(data.size&&!demo&&!confirm('현재 화면을 저장된 목록으로 바꿀까요? 저장하지 않은 변경 사항은 사라집니다.'))return
-  data=saved;demo=false;reset();say('보관함을 열었습니다. 목록을 변경한 뒤에는 전체 목록 보관을 다시 눌러 주세요.')
+  data=saved;demo=false;reset();panel(false);say('보관함을 열었습니다. 목록을 변경한 뒤에는 전체 목록 보관을 다시 눌러 주세요.')
  }catch{checkStorage();say('저장된 목록을 읽지 못했습니다. 원본 파일을 열어 주세요.')}
 })
 action('forget',()=>{
