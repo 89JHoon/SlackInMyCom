@@ -85,8 +85,35 @@ article.currentHit{background:#f8f5ff;box-shadow:inset 4px 0 #7455b3;padding-lef
 #matchNav button{padding:4px 10px;margin-right:6px}
 .mention{background:#e5f2ff;color:#14517b;border-radius:5px;padding:1px 4px;font-weight:600;overflow-wrap:anywhere}
 .mention:hover{background:#cfe7ff}
+@media(min-width:761px){
+ body.hasDM{grid-template-columns:clamp(275px,25vw,350px) minmax(0,1fr)}
+ .hasDM aside{overflow:hidden;padding:20px 12px 10px;background:#30183e}
+ .hasDM nav{min-height:0;overflow:auto;flex:1;scrollbar-width:thin}
+ .hasDM aside h2{margin:0;padding:12px 8px 6px}
+ .hasDM #views{grid-template-columns:1fr 1fr}
+ .hasDM aside footer{padding:8px}
+}
+#peopleFilter{padding:10px 12px;color:white;background:#ffffff14;border:1px solid #ffffff32;border-radius:8px;margin-bottom:9px;width:100%}
+#peopleFilter::placeholder{color:#dfd5e5}
+nav .direct{gap:10px;padding:9px 8px;border-radius:8px}
+nav .direct[aria-pressed=true]{background:#f1e8fa;color:#30183e}
+.direct b{display:grid;place-items:center;border-radius:9px;width:34px;height:34px;flex:none;font-size:13px;color:#30213f}
+.direct div{min-width:0;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.direct small{display:block;overflow:hidden;text-overflow:ellipsis;opacity:.75;font-weight:400}
+.direct time{font-size:11px;opacity:.8}
+.directView article{padding:8px 10px;position:relative}
+.directView .message{line-height:1.6}
+.directView .star{position:absolute;right:4px;top:0;background:white}
+.directView .star[aria-pressed=false]:not(:focus){opacity:0}
+.directView article:hover>.avatar+div>.star{opacity:1}
+.directView article.follow{padding-top:1px;padding-bottom:4px}
+.follow>.avatar{background:transparent!important;font-size:11px;border-radius:0;height:auto;color:#776c82;opacity:0}
+.follow:hover>.avatar{opacity:1}
+.follow>.avatar+div>strong,.follow>.avatar+div>time{display:none}
+.directView .day{margin:20px auto 12px;color:#403644}
+@media(max-width:760px){#peopleFilter{display:none}.directView .star{position:static;opacity:1!important}}
 </style>
-<aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="dashboard">대시보드</button><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button></div><h2>내 대화</h2><nav id="channels" aria-label="대화 목록"></nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
+<aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="dashboard">대시보드</button><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button></div><h2>내 대화</h2><input id="peopleFilter" hidden type="search" placeholder="DM 상대 찾기" aria-label="DM 상대 찾기"><nav id="channels" aria-label="대화 목록"></nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
 <main><div id="tools"><div id="heading"><h1 id="title">전체 대화</h1><div id="count"></div><button id="latest" hidden>최신 ↓</button><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
 <div id="matchNav" hidden><button id="prevHit" title="Enter">↑ 이전</button><button id="nextHit" title="Shift + Enter">↓ 다음</button><span id="hitNo" aria-live="polite"></span></div>
 </div>
@@ -311,21 +338,56 @@ function changed(){
  render()
  say(demo?'연습용 변경 사항은 저장되지 않습니다.':'변경했습니다. 파일 · 보관함에서 전체 목록 보관 또는 합친 파일 저장을 눌러 주세요.')
 }
+function shortPerson(name){
+ return name.replace(/^DM · /,'').split(/[(（\[]/)[0].trim()||name
+}
+function personColor(name){
+ const colors=['#f0c3cf','#abded7','#c2cff5','#e8d2f5','#f7dbaa','#bce1f6']
+ return colors[Array.from(name).reduce((n,c)=>n+c.codePointAt(0),0)%colors.length]
+}
+el('peopleFilter').oninput=()=>{sidebar();el('channels').scrollTop=0}
 function sidebar(){
  for(const key of ['all','stars','files','dashboard'])el(key).setAttribute('aria-pressed',String(mode===key))
  el('stars').textContent='★ 즐겨찾기  '+[...data.values()].filter(x=>x.starred).length
  el('files').textContent='첨부파일  '+[...data.values()].reduce((n,x)=>n+(x.files?.length||0),0)
  const counts=new Map([['',data.size]])
  for(const m of data.values())counts.set(m.channel,(counts.get(m.channel)||0)+1)
- const nav=el('channels')
+ const nav=el('channels'),top=nav.scrollTop
+ const latest=new Map()
+ for(const m of data.values()){
+  if(m.channel.startsWith('DM · ')&&(!latest.has(m.channel)||m.sent>latest.get(m.channel).sent))latest.set(m.channel,m)
+ }
+ el('peopleFilter').hidden=!latest.size
+ if(!latest.size)el('peopleFilter').value=''
+ document.body?.classList.toggle('hasDM',!!latest.size)
+ const term=el('peopleFilter').value.trim().toLowerCase()
+ const rooms=[...latest.keys()].filter(c=>c.toLowerCase().includes(term)).sort((a,b)=>latest.get(b).sent.localeCompare(latest.get(a).sent))
  nav.replaceChildren()
- for(const [name,n] of counts){
-  const btn=node('button',name?conversationLabel(name):'전체 대화')
-  btn.append(node('span',String(n)))
+ for(const name of [...[...counts.keys()].filter(c=>!latest.has(c)),...rooms]){
+  const last=latest.get(name)
+  const btn=node('button',last?'':name?conversationLabel(name):'전체 대화')
+  if(last){
+   const short=shortPerson(name)
+   btn.className='direct';btn.title=name.slice(5)
+   const avatar=node('b',short.slice(-2))
+   avatar.style.background=personColor(name)
+   const info=node('div',name.slice(5))
+   info.append(node('small',plainTags(partsOf(last.body).text).trim().slice(0,90)||'첨부파일 또는 반응'))
+   btn.append(avatar,info,node('time',last.sent.slice(5,10).replace('-','/')))
+  }else btn.append(node('span',String(counts.get(name))))
   btn.setAttribute('aria-pressed',String(el('channel').value===name))
-  btn.onclick=()=>{el('channel').value=name;el('channel').oninput();nav.querySelector('[aria-pressed=true]').focus({preventScroll:true})}
+  btn.onclick=()=>{
+   if(last){
+    mode='all';panel(false)
+    for(const field of ['q','author','start','end'])el(field).value=''
+   }
+   el('channel').value=name;el('channel').oninput()
+   nav.querySelector('[aria-pressed=true]')?.focus({preventScroll:true})
+  }
   nav.append(btn)
  }
+ if(term&&!rooms.length)nav.append(node('small','일치하는 상대가 없습니다.'))
+ nav.scrollTop=top
 }
 
 const icons=new Map(Object.entries({"+1": "👍", "-1": "👎", "100": "💯", "alarm_clock": "⏰", "bell": "🔔", "bento": "🍱", "blush": "😊", "books": "📚", "bow": "🙇", "briefcase": "💼", "bulb": "💡", "calendar": "📆", "camera": "📷", "camera_with_flash": "📸", "car": "🚗", "cat": "🐱", "chair": "🪑", "checkered_flag": "🏁", "cherry_blossom": "🌸", "christmas_tree": "🎄", "clap": "👏", "clapper": "🎬", "clipboard": "📋", "clock1": "🕐", "clock8": "🕗", "clock9": "🕘", "coffee": "☕", "cold_face": "🥶", "computer": "💻", "couple_with_heart": "💑", "crescent_moon": "🌙", "dart": "🎯", "date": "📅", "dog": "🐶", "envelope_with_arrow": "📩", "eyes": "👀", "fire": "🔥", "fork_and_knife": "🍴", "four_leaf_clover": "🍀", "frame_with_picture": "🖼", "gear": "⚙", "gem": "💎", "gift": "🎁", "grin": "😁", "handshake": "🤝", "hatching_chick": "🐣", "heart": "❤️", "heart_eyes": "😍", "heartpulse": "💗", "heavy_check_mark": "✔", "hourglass": "⌛", "hourglass_flowing_sand": "⏳", "inbox_tray": "📥", "iphone": "📱", "joy": "😂", "laughing": "😆", "left_speech_bubble": "🗨", "link": "🔗", "loudspeaker": "📢", "love_letter": "💌", "lower_left_fountain_pen": "🖋️", "mag": "🔍", "mag_right": "🔎", "mantelpiece_clock": "🕰", "mega": "📣", "memo": "📝", "microphone": "🎤", "money_with_wings": "💸", "moneybag": "💰", "muscle": "💪", "no_good": "🙅", "ok_hand": "👌", "oncoming_automobile": "🚘", "one": "1️⃣", "open_file_folder": "📂", "page_facing_up": "📄", "panda_face": "🐼", "party_popper": "🎉", "pencil": "📝", "pencil2": "✏", "point_down": "👇", "point_left": "👈", "point_right": "👉", "pray": "🙏", "pushpin": "📌", "question": "❓", "rainbow": "🌈", "raised_hands": "🙌", "raising_hand": "🙋", "red_heart": "❤", "relaxed": "☺", "revolving_hearts": "💞", "rice": "🍚", "robot_face": "🤖", "rocket": "🚀", "rolling_on_the_floor_laughing": "🤣", "rotating_light": "🚨", "round_pushpin": "📍", "sandwich": "🥪", "santa": "🎅", "scarf": "🧣", "school_satchel": "🎒", "scream": "😱", "seedling": "🌱", "shushing_face": "🤫", "signal_strength": "📶", "slightly_smiling_face": "🙂", "smile": "😄", "smiling_face_with_3_hearts": "🥰", "snake": "🐍", "sneezing_face": "🤧", "snowflake": "❄", "snowman": "☃", "sob": "😭", "sparkles": "✨", "speech_balloon": "💬", "spiral_calendar_pad": "🗓", "star": "⭐", "star2": "🌟", "stopwatch": "⏱", "studio_microphone": "🎙", "sun_with_face": "🌞", "sunglasses": "😎", "sunny": "☀️", "sunrise": "🌅", "tada": "🎉", "thinking_face": "🤔", "thought_balloon": "💭", "three": "3️⃣", "thumbsdown": "👎", "thumbsup": "👍", "two": "2️⃣", "two_hearts": "💕", "umbrella_with_rain_drops": "☔", "warning": "⚠️", "wave": "👋", "whale": "🐳", "white_check_mark": "✅", "wink": "😉", "writing_hand": "✍", "x": "❌", "male-technologist": "👨‍💻", "woman-bowing": "🙇‍♀️", "smiling_face_with_tear": "🥲", "face_with_peeking_eye": "🫣", "skin-tone-2": "🏻", "skin-tone-3": "🏼", "skin-tone-4": "🏽", "skin-tone-5": "🏾", "skin-tone-6": "🏿"}))
@@ -522,7 +584,9 @@ function render(){
  for(const url of previewUrls)URL.revokeObjectURL(url)
  previewUrls.clear()
  const channel=el('channel').value
- el('title').textContent=({dashboard:'대시보드',all:'대화',stars:'즐겨찾기',files:'첨부파일'})[mode]+(channel?' · # '+channel:'')
+ const direct=channel.startsWith('DM · ')
+ el('list').classList?.toggle('directView',direct)
+ el('title').textContent=direct?channel.slice(5):({dashboard:'대시보드',all:'대화',stars:'즐겨찾기',files:'첨부파일'})[mode]+(channel?' · # '+channel:'')
  sidebar()
  const [q,s,e]=['q','start','end'].map(id=>el(id).value.trim().toLowerCase())
  const author=el('author').value
@@ -554,13 +618,20 @@ function render(){
   return
  }
  if(!hits.length)list.append(node('div',data.size?'조건에 맞는 메시지가 없습니다. 필터를 초기화해 보세요.':'샘플로 연습하거나 저장한 보관함을 열어 보세요.','empty'))
- let day=''
+ let day='',previous=null
  for(const m of visible.slice(-limit)){
   if(day!==m.sent.slice(0,10)){
    day=m.sent.slice(0,10)
    list.append(node('div',day,'day'))
   }
-  list.append(messageCard(m,false))
+  const card=messageCard(m,false)
+  const gap=previous?Date.parse(m.sent)-Date.parse(previous.sent):Infinity
+  if(direct&&grouped&&previous?.author===m.author&&previous.sent.slice(0,10)===day&&gap>=0&&gap<300000&&!replies.has(previous.url)){
+   card.className+=' follow'
+   card.children[0].textContent=m.sent.slice(11,16)
+  }
+  list.append(card)
+  previous=m
  }
  function messageCard(m,nested){
   const card=node('article',''),content=node('div','')
@@ -568,6 +639,10 @@ function render(){
   if(card.dataset)card.dataset.url=m.url
   const avatar=node('div',Array.from(m.author)[0],'avatar')
   avatar.style.background=['#e7dafa','#ccefe7','#ffe2ce','#d9e7ff'][m.author.codePointAt(0)%4]
+  if(direct){
+   avatar.textContent=shortPerson(m.author).slice(-2)
+   avatar.style.background=personColor(m.author==='나'?'나':channel)
+  }
   card.append(avatar,content)
   function add(tag,text){let n=node(tag,text);content.append(n);return n}
   highlight(add('strong',m.author),q)
