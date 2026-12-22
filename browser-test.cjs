@@ -49,5 +49,28 @@ assert.equal(data.get(reply.url).parentUrl,m.url);assert(data.get(reply.url).sta
 click('답글 1개 보기')
 el('q').value='답변';render();assert.equal(el('list').children.length,2)
 el('q').value='회의.pdf';render();assert.equal(el('list').children.length,2)
+const disk=new Map()
+fileDB={transaction(){
+ const tx={objectStore:()=>({
+  put:(file,key)=>({result:disk.set(key,file)}),
+  delete:key=>({result:disk.delete(key)}),
+  clear:()=>({result:disk.clear()})
+ })}
+ queueMicrotask(()=>tx.oncomplete())
+ return tx
+}}
+const key=fileKey(parent,parent.files[0])
+assert.notEqual(key,fileKey({...parent,url:'https://example.org/another'},parent.files[0]))
+await editCopy(key,{name:'회의.pdf'})
+assert(localCopies.has(key)&&disk.has(key))
+assert(findButton(el('list'),'사본 내려받기'))
+el('keep').onclick()
+assert(disk.has(key))
+await editCopy(key,null)
+assert(!disk.has(key)&&!localCopies.has(key))
+await editCopy(key,{name:'회의.pdf'})
+await el('purge').onclick()
+assert.equal(disk.size,0)
+assert.equal(localCopies.size,0)
 console.log('PASS')
 })()`)

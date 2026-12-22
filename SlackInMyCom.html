@@ -1,5 +1,5 @@
 <!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
 <title>SlackInMyCom · 메시지 보관함</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#252036;font:15px/1.65 system-ui,sans-serif}header{background:#332342;color:white;padding:22px 5%;font-size:21px;font-weight:750}main{max-width:1000px;margin:auto;padding:20px}h1{font-size:26px;margin:0 0 8px}p{margin:6px 0 16px;color:#56576d}section,article{background:white;border:1px solid #e2e3ea;border-radius:14px;padding:20px;margin:12px 0}button,input,select{font:inherit;border:1px solid #ccd0da;padding:9px 13px;background:white;border-radius:8px;color:inherit;min-width:0}button{cursor:pointer;font-weight:650}button:hover{background:#eef4f5}button:disabled{opacity:.48;cursor:default}#pick{background:#006958;color:white;border-color:#006958}.row{display:flex;flex-wrap:wrap;gap:9px;align-items:center}#q{flex:1;min-width:180px}small,#status{color:#146759}#status{margin-top:12px}article div{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}article span{float:right;color:#666b7e;font-size:13px}a{color:#006958}textarea{width:100%;height:130px}label{font-size:13px}#count{margin:14px 0;font-weight:bold}select{max-width:240px}
@@ -55,7 +55,7 @@ article time{color:#737080}
 .fileitem a{margin-left:auto}
 .fileitem button{font-size:12px;padding:3px 6px}
 @media(max-width:760px){#views{display:flex;flex-wrap:wrap;margin-top:8px}#views button{font-size:13px;padding:6px 9px}}
-</style>
+.fileitem img{width:100%;max-height:300px;object-fit:contain}.offline{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.offline button{font-size:13px;padding:4px 9px}#purge{color:#98384a}</style>
 <aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button></div><h2>내 채널</h2><nav id="channels" aria-label="채널 목록"></nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
 <main><div id="tools"><div id="heading"><h1 id="title">전체 채널</h1><div id="count"></div><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
 </div>
@@ -65,7 +65,8 @@ article time{color:#737080}
 <input id="file" type="file" multiple accept=".json" hidden><textarea id="promptText" hidden aria-label="GPT 요청문"></textarea>
 </section><details open><summary>이 브라우저의 보관함　<small id="stored"></small></summary>
 <p>개인 PC에서만 사용하세요. 이 브라우저를 쓰는 누구나 저장된 대화를 열 수 있습니다. 파일을 옮기거나 브라우저 데이터를 지우면 보관함을 잃을 수 있으니 원본도 보관하세요.</p>
-<div class="row"><button id="keep" disabled>전체 목록 보관</button><button id="restore" disabled>보관함 열기</button><button id="forget" disabled>보관함 삭제</button></div></details></div>
+<div class="row"><button id="keep" disabled>전체 목록 보관</button><button id="restore" disabled>보관함 열기</button><button id="forget" disabled>보관함 삭제</button></div><p>오프라인 사본은 메시지와 별도로 이 브라우저에만 저장됩니다. JSON 백업에 포함되지 않습니다. 개인 PC에서만 사용하세요.</p>
+<div class="row"><span id="usage">오프라인 사본 확인 중</span><button id="purge" disabled>사본 전체 삭제</button></div></details></div>
 <div id="status" role="status"></div>
 <div id="list"></div><button id="more" hidden>이전 메시지 50건 더 보기</button>
 <p>동료에게는 대화 파일을 제외하고 HTML 파일만 전달하세요.</p></main>
@@ -98,6 +99,90 @@ function fileLink(raw){
  }catch{}
  return ''
 }
+const localCopies=new Map(), previewUrls=new Set()
+let fileDB=null
+function fileKey(m,f){
+ return JSON.stringify([m.url,f.name,f.url||'',m.files.filter(x=>x.name===f.name&&x.url===f.url).indexOf(f)])
+}
+function storeOp(mode,run){
+ return new Promise((resolve,reject)=>{
+  const tx=fileDB.transaction('copies',mode)
+  const req=run(tx.objectStore('copies'))
+  tx.oncomplete=()=>resolve(req.result)
+  tx.onabort=()=>reject(tx.error)
+ })
+}
+function usage(){
+ el('usage').textContent=fileDB?'오프라인 사본 '+localCopies.size+'개':'이 브라우저에서는 사본 저장을 사용할 수 없습니다.'
+ el('purge').disabled=!fileDB||!localCopies.size
+}
+async function initFiles(){
+ try{
+  fileDB=await new Promise((resolve,reject)=>{
+   const req=indexedDB.open('SlackInMyCom.Files',1)
+   req.onupgradeneeded=()=>req.result.createObjectStore('copies')
+   req.onsuccess=()=>resolve(req.result)
+   req.onerror=()=>reject(req.error)
+  })
+  for(const key of await storeOp('readonly',s=>s.getAllKeys()))localCopies.set(key,true)
+  render()
+ }catch{fileDB=null}
+ usage()
+}
+async function editCopy(key,file){
+ try{
+  await storeOp('readwrite',s=>file?s.put(file,key):s.delete(key))
+  if(file)localCopies.set(key,true);else localCopies.delete(key)
+  usage();render()
+  say(file?'사본을 보관했습니다. 다음에 찾으려면 메시지 목록도 따로 저장하세요.':'오프라인 사본을 삭제했습니다.')
+ }catch{say('사본 변경 실패 · 저장 공간과 브라우저 권한을 확인하세요.')}
+}
+action('purge',async()=>{
+ if(!confirm('현재 화면에 없는 사본까지 이 브라우저의 모든 오프라인 사본을 삭제할까요? PC 원본은 유지됩니다.'))return
+ try{
+  await storeOp('readwrite',s=>s.clear())
+  localCopies.clear();usage();render();say('오프라인 사본을 모두 삭제했습니다.')
+ }catch{say('사본을 삭제하지 못했습니다.')}
+})
+function offline(box,m,f){
+ if(demo||!fileDB)return
+ const key=fileKey(m,f)
+ const bar=node('div','','offline');box.append(bar)
+ function button(label,fn){const b=node('button',label);b.onclick=fn;bar.append(b)}
+ if(!localCopies.has(key)){
+  button('PC 파일 연결',()=>{
+   const input=document.createElement('input');input.type='file'
+   input.onchange=()=>{
+    const file=input.files[0]
+    if(!file)return
+    if(file.name!==f.name){say('같은 이름의 파일을 선택하세요 · '+f.name);return}
+    if(confirm(file.name+' 파일을 이 브라우저에 암호화 없이 보관할까요?'))editCopy(key,file)
+   }
+   input.click()
+  })
+  return
+ }
+ bar.append(node('small','오프라인 보관됨'))
+ async function read(preview){
+  try{
+   const file=await storeOp('readonly',s=>s.get(key))
+   if(!file||!box.isConnected)throw Error()
+   if(preview){
+    if(!['image/png','image/jpeg','image/webp','image/gif'].includes(file.type))throw Error()
+    const img=node('img','');img.alt=f.name
+    img.src=URL.createObjectURL(file);previewUrls.add(img.src)
+    img.onerror=()=>say('이미지를 표시할 수 없습니다.')
+    box.append(img)
+   }else{
+    const a=node('a','');a.download=file.name;a.href=URL.createObjectURL(file);a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+   }
+  }catch{say('사본을 읽을 수 없습니다. 페이지를 다시 열어 확인하세요.')}
+ }
+ if(/[.](png|jpe?g|webp|gif)$/i.test(f.name))button('이미지 보기',()=>{if(!box.querySelector('img'))read(true)})
+ button('사본 내려받기',()=>read(false))
+ button('사본 삭제',()=>{if(confirm('이 파일의 오프라인 사본을 삭제할까요?'))editCopy(key,null)})
+}
 function changed(){
  render()
  say(demo?'연습용 변경 사항은 저장되지 않습니다.':'변경했습니다. 파일 · 보관함에서 전체 목록 보관 또는 합친 파일 저장을 눌러 주세요.')
@@ -119,6 +204,8 @@ function sidebar(){
  }
 }
 function render(){
+ for(const url of previewUrls)URL.revokeObjectURL(url)
+ previewUrls.clear()
  const channel=el('channel').value
  el('title').textContent=({all:'대화',stars:'즐겨찾기',files:'첨부파일'})[mode]+(channel?' · # '+channel:'')
  sidebar()
@@ -171,9 +258,13 @@ function render(){
    const link=fileLink(f.url)
    if(link){
     const a=node('a','Slack에서 열기 ↗');a.href=link;a.target='_blank';a.rel='noopener noreferrer';box.append(a)
-   }else box.append(node('small','파일명만 보관됨'))
+   }
+   offline(box,m,f)
    const remove=node('button','목록에서 제외')
    remove.onclick=()=>{
+    if(!demo&&m.files.some(x=>x.name===f.name&&x.url===f.url&&localCopies.has(fileKey(m,x)))){
+     say('같은 이름과 링크의 오프라인 사본을 먼저 삭제하세요.');return
+    }
     if(!confirm('이 보관 목록에서 파일 정보만 제외할까요? Slack의 원본은 유지됩니다.'))return
     m.files=m.files.filter(x=>x!==f);changed()
    }
@@ -277,12 +368,13 @@ action('restore',()=>{
  }catch{checkStorage();say('저장된 목록을 읽지 못했습니다. 원본 파일을 열어 주세요.')}
 })
 action('forget',()=>{
- if(!confirm('브라우저 보관함을 영구 삭제할까요? 화면의 목록과 원본 파일은 유지됩니다.'))return
+ if(!confirm('메시지 보관함을 삭제할까요? 오프라인 사본은 별도입니다. 화면의 목록과 원본 파일도 유지됩니다.'))return
  try{
   localStorage.removeItem(storageKey);checkStorage()
-  say('보관함을 삭제했습니다. 화면에서도 숨기려면 화면 비우기를 누르세요.')
+  say('메시지 보관함을 삭제했습니다. 사본 전체 삭제와 화면 비우기는 별도입니다.')
  }catch{say('삭제하지 못했습니다. 브라우저 권한을 확인하세요.')}
 })
 checkStorage()
 reset()
+initFiles()
 </script></html>
