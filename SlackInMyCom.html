@@ -55,14 +55,32 @@ article time{color:#737080}
 .fileitem a{margin-left:auto}
 .fileitem button{font-size:12px;padding:3px 6px}
 @media(max-width:760px){#views{display:flex;flex-wrap:wrap;margin-top:8px}#views button{font-size:13px;padding:6px 9px}}
-.fileitem img{width:100%;max-height:300px;object-fit:contain}.offline{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.offline button{font-size:13px;padding:4px 9px}#purge{color:#98384a}</style>
+.fileitem img{width:100%;max-height:300px;object-fit:contain}.offline{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.offline button{font-size:13px;padding:4px 9px}#purge{color:#98384a}#collector{margin:12px 0;padding:14px;background:white;border-radius:12px}
+#collector label{display:grid;gap:4px;flex:1;min-width:138px}
+#collector .row{align-items:end}
+#collector input{width:100%;box-sizing:border-box}
+#collector small{display:block;margin:9px 0}
+#copy{background:#006958;color:white}
+#promptText{width:100%;box-sizing:border-box;margin-top:8px;font:14px/1.6 system-ui}
+</style>
 <aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button></div><h2>내 채널</h2><nav id="channels" aria-label="채널 목록"></nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
 <main><div id="tools"><div id="heading"><h1 id="title">전체 채널</h1><div id="count"></div><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
 </div>
 <div id="drawer"><section><h2>필요한 대화를 내 컴퓨터에서 찾아보세요</h2>
-<p>처음이라면 샘플로 연습해 보세요. 실제 대화는 요청문을 복사해 Slack이 연결된 GPT에 붙여넣고, 받은 JSON 파일을 열면 됩니다.</p>
-<div class="row"><button id="sample">샘플로 연습</button><button id="copy">요청문 복사</button><button id="pick">메시지 파일 열기</button><button id="save" disabled>합친 파일 저장</button><button id="clear">화면 비우기</button></div>
-<input id="file" type="file" multiple accept=".json" hidden><textarea id="promptText" hidden aria-label="GPT 요청문"></textarea>
+<p>처음이라면 샘플로 연습해 보세요. 이전 기록에 이어서 받으려면 아래 보관함을 먼저 열고 채널을 선택하세요.</p>
+<div class="row"><button id="sample">샘플로 연습</button><button id="save" disabled>합친 파일 저장</button><button id="clear">화면 비우기</button></div>
+<div id="collector"><strong>1　GPT에 요청할 대화 선택</strong>
+<div class="row"><label>채널 선택 또는 입력<input id="sourceName" list="known" placeholder="예: 개발" maxlength="100" autocomplete="off"></label><datalist id="known"></datalist>
+<label>시작일<input id="fromDay" type="date"></label><label>종료일<input id="toDay" type="date"></label>
+<button id="resume">이어서 받기</button></div>
+<small id="rangeHint" role="status"></small>
+<div class="row"><button id="copy">요청문 복사</button><button id="preview">요청문 보기</button></div>
+<textarea id="promptText" readonly hidden aria-label="GPT 요청문"></textarea>
+<hr><strong>2　GPT가 만든 JSON 가져오기</strong>
+<div class="row"><select id="policy" aria-label="중복 처리"><option value="skip">새 메시지만 추가</option><option value="update">기존 메시지도 갱신</option></select>
+<button id="pick">메시지 파일 열기</button></div>
+<small>현재 열어 둔 목록을 기준으로 원문 링크를 비교합니다. 이전 기록이 있다면 보관함을 먼저 열어 주세요.</small></div>
+<input id="file" type="file" multiple accept=".json" hidden>
 </section><details open><summary>이 브라우저의 보관함　<small id="stored"></small></summary>
 <p>개인 PC에서만 사용하세요. 이 브라우저를 쓰는 누구나 저장된 대화를 열 수 있습니다. 파일을 옮기거나 브라우저 데이터를 지우면 보관함을 잃을 수 있으니 원본도 보관하세요.</p>
 <div class="row"><button id="keep" disabled>전체 목록 보관</button><button id="restore" disabled>보관함 열기</button><button id="forget" disabled>보관함 삭제</button></div><p>오프라인 사본은 메시지와 별도로 이 브라우저에만 저장됩니다. JSON 백업에 포함되지 않습니다. 개인 PC에서만 사용하세요.</p>
@@ -77,8 +95,57 @@ article time{color:#737080}
 const el=id=>document.getElementById(id), action=(id,fn)=>el(id).onclick=fn, say=t=>el('status').textContent=t
 let data=new Map(), demo=false, limit=50
 const request='Slack에서 [채널명]의 [시작일]부터 [종료일]까지 보관이 허용된 메시지를 찾아줘. 빈칸이 있으면 먼저 물어봐. UTF-8 JSON 배열 파일로 제공해 줘. 각 항목은 url(실제 Slack 메시지 고유 링크), channel(채널명), author(작성자), sent(한국 시각 YYYY-MM-DDTHH:MM:SS+09:00), body(본문) 다섯 개의 비어 있지 않은 문자열로 구성해 줘. 답글도 포함하고 답글에는 parentUrl(부모 원문의 url과 정확히 같은 링크)을 추가해 줘. 첨부파일은 files 배열에 name(파일명), url(확인된 Slack 파일 링크, 없으면 생략)을 담아 줘. 인증 토큰이나 임시 서명 링크는 제외해 줘. 파일만 있는 메시지의 body는 [첨부파일]로 적어 줘. 누락된 정보는 추측하지 말고 파일 밖에서 알려줘.'
-action('copy',async()=>{try{await navigator.clipboard.writeText(request);say('복사했습니다. GPT에 붙여넣고 채널과 기간을 지정하세요.')}catch{let t=el('promptText');t.hidden=false;t.value=request;t.select();say('선택된 요청문을 복사해 GPT에 붙여넣으세요.')}})
+const kstDay=(millis=Date.now())=>new Date(millis+32400000).toISOString().slice(0,10)
+const cleanName=name=>name.trim().replace(/^#/,'')
+function channelDates(){
+ const latest=new Map()
+ if(!demo)for(const m of data.values()){
+  const name=cleanName(m.channel)
+  const ms=Date.parse(m.sent)
+  if(!Number.isFinite(ms))continue
+  const day=/(Z|[+-]\d\d:\d\d)$/i.test(m.sent)?kstDay(ms):m.sent.slice(0,10)
+  if(day>(latest.get(name)||''))latest.set(name,day)
+ }
+ return latest
+}
+let latestByName=new Map()
+function setupCollector(active=''){
+ latestByName=channelDates()
+ el('known').replaceChildren(...[...latestByName.keys()].sort().map(name=>new Option(name,name)))
+ el('sourceName').value=cleanName(active)
+ el('toDay').value=kstDay()
+ sourceChanged()
+}
+function sourceChanged(){
+ const day=latestByName.get(cleanName(el('sourceName').value))
+ el('resume').disabled=!day
+ el('fromDay').value=day||kstDay(Date.now()-6*86400000)
+ updateRequest()
+}
+function updateRequest(){
+ const name=cleanName(el('sourceName').value),from=el('fromDay').value,to=el('toDay').value
+ const last=latestByName.get(name)
+ const error=!name||/[<>#\s]/.test(name)?'채널명을 공백 없이 입력하거나 목록에서 선택하세요.':!from||!to||from>to?'시작일과 종료일을 확인하세요.':''
+ el('rangeHint').textContent=error||(last?'마지막 보관 메시지 '+last+' · 이어서 받기는 이날부터 오늘까지 요청합니다.':'처음 보는 채널은 최근 7일을 제안합니다.')+' 날짜 기준은 한국 시간입니다.'
+ el('copy').disabled=el('preview').disabled=!!error
+ el('promptText').value=error?'':request.replace('[채널명]',()=>'#'+name).replace('[시작일]',from).replace('[종료일]',to).replace('빈칸이 있으면 먼저 물어봐.','한국 시간 기준 양 끝 날짜를 포함하고, 이전 글에 이 기간 중 달린 답글도 가능한 범위에서 찾아줘. 채널명은 '+JSON.stringify(name)+'으로 통일해 줘. 같은 메시지의 원문 링크는 항상 같은 형식으로 작성해 줘. 결과가 없으면 빈 배열을 줘. 조회가 불완전한 경우 빠진 범위를 알려줘.')
+ return !error
+}
+el('sourceName').oninput=sourceChanged
+el('fromDay').oninput=el('toDay').oninput=updateRequest
+action('resume',()=>{el('toDay').value=kstDay();sourceChanged()})
+action('preview',()=>{
+ const t=el('promptText');t.hidden=!t.hidden
+ el('preview').textContent=t.hidden?'요청문 보기':'요청문 접기'
+})
+action('copy',async()=>{
+ if(!updateRequest())return
+ const t=el('promptText')
+ try{await navigator.clipboard.writeText(t.value);el('rangeHint').textContent='복사했습니다. Slack이 연결된 GPT에 붙여넣고 받은 JSON을 아래에서 여세요.'}
+ catch{t.hidden=false;el('preview').textContent='요청문 접기';t.select();el('rangeHint').textContent='선택된 요청문을 복사해 GPT에 붙여넣으세요.'}
+})
 function panel(open){
+ if(open&&el('channel').value&&!demo)setupCollector(el('channel').value)
  el('drawer').hidden=!open
  el('manage').setAttribute('aria-expanded',String(open))
 }
@@ -292,7 +359,7 @@ function render(){
  }
 }
 function reset(){
- mode='all';expanded.clear()
+ mode='all';expanded.clear();setupCollector()
  el('channel').replaceChildren(new Option('전체 채널',''))
  for(const c of [...new Set([...data.values()].map(m=>m.channel))].sort())el('channel').add(new Option(c,c))
  for(const id of ['q','start','end'])el(id).value=''
@@ -331,8 +398,21 @@ el('file').onchange=async function(){
  try{
   const batches=await Promise.all(files.map(async f=>JSON.parse((await f.text()).replace(/^\uFEFF/,''))))
   const next=demo?new Map():new Map(data)
-  for(const batch of batches)merge(next,batch)
-  data=next;demo=false;reset();panel(false);say('같은 원문 주소는 마지막 내용으로 갱신했습니다. 파일 · 보관함에서 전체 목록을 저장하세요.')
+  const update=el('policy').value==='update'
+  let added=0,repeated=0
+  for(const batch of batches){
+   if(!Array.isArray(batch))throw Error()
+   for(const row of batch){
+    if(next.has(row?.url)){
+     repeated++
+     if(!update){merge(new Map(),[row]);continue}
+    }else added++
+    merge(next,[row])
+   }
+  }
+  if(!added&&(!update||!repeated))return say('추가할 메시지가 없습니다. 중복 '+repeated+'건 · 현재 목록을 유지했습니다.')
+  if(update&&repeated&&!confirm('같은 링크의 메시지 '+repeated+'건을 가져온 내용으로 갱신할까요?'))return say('가져오기를 취소했습니다.')
+  data=next;demo=false;reset();panel(false);el('policy').value='skip';say('신규 '+added+'건 · '+(update?'갱신 ':'중복 제외 ')+repeated+'건 · 전체 '+data.size+'건 · 파일 · 보관함에서 전체 목록을 저장하세요.')
  }catch{say('파일 형식을 확인하세요. 요청문으로 받은 JSON 배열이 필요합니다. 기존 목록은 유지됩니다.')}
 }
 action('save',()=>{

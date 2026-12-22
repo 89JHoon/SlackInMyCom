@@ -8,7 +8,7 @@ el('sample').onclick();assert.equal(data.size,4)
 el('channel').value='개발';el('q').value='발표';render();assert(el('count').textContent.includes('1건 /'))
 const m={url:'https://example.org/1',author:'A',sent:'2026-12-21',channel:'test',body:'hello'}
 const file=items=>({text:async()=>JSON.stringify(items)})
-const input=el('file')
+const input=el('file');el('policy').value='update'
 input.files=[file([m]),file([{...m,body:'new'}])];await input.onchange()
 assert.equal(data.size,1);assert.equal(data.get(m.url).body,'new')
 input.files=[file([m,{}])];await input.onchange();assert.equal(data.get(m.url).body,'new')
@@ -107,5 +107,26 @@ await restoreBackup()
 assert.equal(saved,prior)
 assert.equal(data.get(parent.url).body,'저장 전')
 storeOp=fn
+el('clear').onclick();saved=null
+input.files=[file([{...m,sent:'2026-01-01T16:00:00Z',starred:true},{...m,url:m.url+'B',channel:'other',sent:'2026-02-02'}])]
+await input.onchange()
+el('sourceName').value='#test';el('sourceName').oninput()
+assert.equal(el('fromDay').value,'2026-01-02')
+assert(el('promptText').value.includes('#test'))
+el('toDay').value='2025-01-01';el('toDay').oninput()
+assert(el('copy').disabled)
+el('resume').onclick();assert.equal(el('toDay').value,kstDay())
+assert(!el('copy').disabled)
+el('sourceName').value='new';el('sourceName').oninput()
+assert(el('resume').disabled)
+assert.equal(el('fromDay').value,kstDay(Date.now()-6*86400000))
+const newer={...m,url:m.url+'C',body:'추가'}
+input.files=[file([{...m,body:'수정'},newer]),file([newer])]
+await input.onchange()
+assert.equal(data.size,3);assert.equal(data.get(m.url).body,'hello')
+assert(data.get(m.url).starred)
+assert(el('status').textContent.includes('중복 제외 2건'))
+input.files=[file([])];await input.onchange();assert.equal(data.size,3)
+input.files=[file([{...m,url:m.url+'D'},{}])];await input.onchange();assert.equal(data.size,3)
 console.log('PASS')
 })()`)
