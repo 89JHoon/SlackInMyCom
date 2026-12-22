@@ -31,7 +31,7 @@ assert.equal(el('list').children[1].children[1].children[3].textContent,'11')
 el('clear').onclick();el('sample').onclick()
 function findButton(root,label){
  if(root.onclick&&root.textContent===label)return root
- for(const n of root.children){const found=findButton(n,label);if(found)return found}
+ for(const n of root.children||[]){const found=findButton(n,label);if(found)return found}
 }
 const click=label=>findButton(el('list'),label).onclick()
 click('답글 1개 보기')
@@ -199,5 +199,15 @@ el('kind').value='channel';el('kind').onchange()
 assert(!only && el('copy').disabled && !el('sourceName').value)
 assert.equal(conversationLabel('DM · 예시'),'DM · 예시')
 assert.equal(conversationLabel('개발'),'# 개발')
+el('clear').onclick()
+for(let i=0;i<61;i++)data.set(i,{...m,url:m.url+i,body:'Q[1] '+i})
+reset();el('q').value='q[1]';el('q').oninput()
+assert.equal(hitCount,61)
+assert.equal(el('list').children.at(-1).className,'currentHit')
+assert.equal(el('list').children.at(-1).children[1].children[3].children[1].textContent,'Q[1]')
+hitOffset=49;el('prevHit').onclick();assert.equal(limit,100);assert.equal(hitOffset,50)
+el('nextHit').onclick();assert.equal(hitOffset,49)
+el('q').value='없는단어';el('q').oninput();assert.equal(hitCount,0)
+el('q').value='';el('q').oninput();assert(el('matchNav').hidden)
 console.log('PASS')
 })()`)

@@ -78,9 +78,15 @@ main{overflow-anchor:none}#more{margin:12px auto}
 .reactionRow{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 .reactionRow span{float:none;border:1px solid #dce1ec;border-radius:18px;background:#f5f7fc;padding:3px 10px;color:#3c465f;font-size:14px}
 .message,.reactionRow{font-family:system-ui,"Segoe UI Emoji","Apple Color Emoji",sans-serif}
+mark{background:#ffeb87;color:#30250b;border-radius:3px}
+article.currentHit{background:#f8f5ff;box-shadow:inset 4px 0 #7455b3;padding-left:12px}
+.currentHit mark{background:#ffca51}
+#matchNav{margin-top:8px;font-size:14px;color:#564774}
+#matchNav button{padding:4px 10px;margin-right:6px}
 </style>
 <aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="dashboard">대시보드</button><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button></div><h2>내 대화</h2><nav id="channels" aria-label="대화 목록"></nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
 <main><div id="tools"><div id="heading"><h1 id="title">전체 대화</h1><div id="count"></div><button id="latest" hidden>최신 ↓</button><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
+<div id="matchNav" hidden><button id="prevHit" title="Enter">↑ 이전</button><button id="nextHit" title="Shift + Enter">↓ 다음</button><span id="hitNo" aria-live="polite"></span></div>
 </div>
 <div id="drawer"><section><h2>필요한 대화를 내 컴퓨터에서 찾아보세요</h2>
 <p>처음이라면 샘플로 연습해 보세요. 이전 기록에 이어서 받으려면 아래 보관함을 먼저 열고 채널을 선택하세요.</p>
@@ -394,14 +400,54 @@ function dashboard(list,hits){
 function scrollBox(){
  return window.matchMedia('(max-width:760px)').matches?document.scrollingElement:document.querySelector('main')
 }
+let hitOffset=0,hitCount=0
+function highlight(n,q){
+ if(!q)return n
+ const text=n.textContent,lower=text.toLowerCase()
+ let pos=0,at=lower.indexOf(q)
+ if(at<0||lower.length!==text.length)return n
+ n.textContent=''
+ while(at>=0){
+  n.append(text.slice(pos,at),node('mark',text.slice(at,at+q.length)))
+  pos=at+q.length
+  at=lower.indexOf(q,pos)
+ }
+ n.append(text.slice(pos))
+ return n
+}
+function centerHit(){
+ const card=el('list').querySelector('.currentHit')
+ if(!card)return
+ const box=scrollBox(),header=box===document.scrollingElement?0:el('tools').getBoundingClientRect().bottom
+ const rect=(card.querySelector('mark')||card).getBoundingClientRect()
+ box.scrollTop+=rect.top-header-Math.max(12,(box.clientHeight-header-rect.height)/2)
+}
+function stepHit(delta){
+ if(el('matchNav').hidden||!hitCount)return
+ ++scrollVersion
+ hitOffset=Math.max(0,Math.min(hitCount-1,hitOffset+delta))
+ limit=Math.max(limit,50*Math.ceil((hitOffset+1)/50))
+ panel(false)
+ render()
+ if(typeof window!=='undefined')centerHit()
+}
+action('prevHit',()=>stepHit(1))
+action('nextHit',()=>stepHit(-1))
+el('q').onkeydown=e=>{
+ if(e.key==='Enter'&&!e.isComposing&&!el('matchNav').hidden){
+  e.preventDefault();stepHit(e.shiftKey?-1:1)
+ }
+}
 let scrollVersion=0
 function showRecent(){
+ hitOffset=0
  limit=50
  render()
  const version=++scrollVersion
  if(typeof window==='undefined')return
  requestAnimationFrame(()=>{
   if(version!==scrollVersion)return
+  if(!el('matchNav').hidden&&hitCount&&el('drawer').hidden){centerHit();return}
   const box=scrollBox()
   box.scrollTop=mode==='dashboard'||!el('drawer').hidden?0:box.scrollHeight
  })
@@ -455,6 +501,12 @@ function render(){
  el('keep').disabled=demo||!data.size||!available
  el('save').disabled=demo||!data.size
  const visible=grouped?hits.filter(m=>!replies.get(m.parentUrl)?.includes(m)):hits
+ hitCount=q&&mode!=='dashboard'?hits.length:0
+ hitOffset=Math.min(hitOffset,Math.max(0,hitCount-1))
+ el('matchNav').hidden=!q||mode==='dashboard'
+ el('hitNo').textContent=hitCount?(hitOffset+1)+' / '+hitCount+'건 · 최신순':'일치하는 메시지 없음'
+ el('prevHit').disabled=hitOffset+1>=hitCount
+ el('nextHit').disabled=!hitOffset
  el('more').hidden=visible.length<=limit
  const list=el('list'); list.replaceChildren()
  if(mode==='dashboard'){
@@ -473,16 +525,17 @@ function render(){
  }
  function messageCard(m,nested){
   const card=node('article',''),content=node('div','')
+  if(hitCount&&m===hits[hitCount-1-hitOffset])card.className='currentHit'
   if(card.dataset)card.dataset.url=m.url
   const avatar=node('div',Array.from(m.author)[0],'avatar')
   avatar.style.background=['#e7dafa','#ccefe7','#ffe2ce','#d9e7ff'][m.author.codePointAt(0)%4]
   card.append(avatar,content)
   function add(tag,text){let n=node(tag,text);content.append(n);return n}
-  add('strong',m.author)
+  highlight(add('strong',m.author),q)
   if(!channel)add('small',conversationLabel(m.channel))
   add('time',m.sent.slice(11,16))
   const parts=partsOf(m.body)
-  add('div',parts.text).className='message'
+  highlight(add('div',parts.text),q).className='message'
   if(parts.reactions.length){
    const group=add('div','');group.className='reactionRow'
    for(const r of parts.reactions){
@@ -499,7 +552,7 @@ function render(){
   }
   for(const f of m.files||[]){
    const box=add('div','');box.className='fileitem'
-   box.append(node('strong','▤  '+f.name))
+   box.append(highlight(node('strong','▤  '+f.name),q))
    const link=fileLink(f.url)
    if(link){
     const a=node('a','Slack에서 열기 ↗');a.href=link;a.target='_blank';a.rel='noopener noreferrer';box.append(a)

@@ -105,3 +105,4 @@ SlackInMyCom.html 한 파일을 Chrome 또는 Edge에서 열고 샘플로 연습
 Python 없이 사용하려면 START.txt를 참고하세요. 배포용 ZIP에는 SlackInMyCom.html과 START.txt만 넣습니다.
 Tk가 없는 환경에서는 `python3 archive.py --test-core`로 메모리 DB와 검색, 입력 검증을 확인합니다.
 화면 검증은 Tk 환경에서 기존 `--test`를 별도로 실행합니다.
+검색창에 단어를 입력하면 작성자, 본문, 파일명에서 일치하는 부분을 강조합니다. Enter로 이전 메시지, Shift+Enter로 다음 메시지를 찾습니다. 결과 번호는 메시지 단위입니다.
