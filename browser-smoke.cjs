@@ -29,9 +29,14 @@ async function smoke() {
       el('q').dispatchEvent(new Event('input'))
       check(el('count').textContent.includes('1건 /'), 'search')
       el('clear').click()
-      const msg = {channel:'테스트', author:'예시', sent:'2026-12-20', body:'저장 확인 :heart:', url:'https://example.org/1'}
-      await upload('file', new File([JSON.stringify([msg])], 'sample.json'))
-      check(data.size === 1, 'JSON import')
+      el('kind').value = 'dm'
+      el('kind').dispatchEvent(new Event('change'))
+      el('sourceName').value = '예시'
+      el('sourceName').dispatchEvent(new Event('input'))
+      check(el('promptText').value.includes('DM · 예시'), 'DM request')
+      const msg = {channel:'DM · 예시', author:'예시', sent:'2026-12-20', body:'저장 확인 :heart:', url:'https://example.org/1'}
+      await upload('file', new File([JSON.stringify([msg, {...msg,channel:'테스트',url:'https://example.org/2'}])], 'sample.json'))
+      check(data.size === 1 && data.has(msg.url), 'DM filter')
       el('keep').click()
       check(localStorage.getItem(storageKey), 'save')
       sessionStorage.setItem(storageKey, 'reload')
@@ -45,7 +50,7 @@ async function smoke() {
     localStorage.removeItem(storageKey)
     await upload('bundleInput', new File([blob], 'test.simc'))
     check(data.size === 1 && el('list').textContent.includes('저장 확인'), 'SIMC restore')
-    result.textContent = 'PASS · 검색 / JSON / 새로고침 / SIMC 복원'
+    result.textContent = 'PASS · DM 선택 / 검색 / JSON / 새로고침 / SIMC 복원'
   } catch (err) { result.textContent = 'FAIL · ' + err.message }
   finally {
     if (result.textContent) {

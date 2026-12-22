@@ -56,7 +56,7 @@ article time{color:#737080}
 .fileitem button{font-size:12px;padding:3px 6px}
 @media(max-width:760px){#views{display:flex;flex-wrap:wrap;margin-top:8px}#views button{font-size:13px;padding:6px 9px}}
 .fileitem img{width:100%;max-height:300px;object-fit:contain}.offline{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.offline button{font-size:13px;padding:4px 9px}#purge{color:#98384a}#collector{margin:12px 0;padding:14px;background:white;border-radius:12px}
-#collector label{display:grid;gap:4px;flex:1;min-width:138px}
+#only[aria-pressed=true]{background:#226450;color:white}#collector label{display:grid;gap:4px;flex:1;min-width:138px}
 #collector .row{align-items:end}
 #collector input{width:100%;box-sizing:border-box}
 #collector small{display:block;margin:9px 0}
@@ -79,14 +79,15 @@ article time{color:#737080}
 .reactionRow span{float:none;border:1px solid #dce1ec;border-radius:18px;background:#f5f7fc;padding:3px 10px;color:#3c465f;font-size:14px}
 .message,.reactionRow{font-family:system-ui,"Segoe UI Emoji","Apple Color Emoji",sans-serif}
 </style>
-<aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="dashboard">대시보드</button><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button></div><h2>내 채널</h2><nav id="channels" aria-label="채널 목록"></nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
-<main><div id="tools"><div id="heading"><h1 id="title">전체 채널</h1><div id="count"></div><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
+<aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="dashboard">대시보드</button><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button></div><h2>내 대화</h2><nav id="channels" aria-label="대화 목록"></nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
+<main><div id="tools"><div id="heading"><h1 id="title">전체 대화</h1><div id="count"></div><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
 </div>
 <div id="drawer"><section><h2>필요한 대화를 내 컴퓨터에서 찾아보세요</h2>
 <p>처음이라면 샘플로 연습해 보세요. 이전 기록에 이어서 받으려면 아래 보관함을 먼저 열고 채널을 선택하세요.</p>
 <div class="row"><button id="sample">샘플로 연습</button><button id="save" disabled>합친 파일 저장</button><button id="clear">화면 비우기</button></div>
 <div id="collector"><strong>1　GPT에 요청할 대화 선택</strong>
-<div class="row"><label>채널 선택 또는 입력<input id="sourceName" list="known" placeholder="예: 개발" maxlength="100" autocomplete="off"></label><datalist id="known"></datalist>
+<small>필요한 대화 하나씩 요청하세요. 목록에는 이 보관함에서 이미 열어 본 대화만 표시됩니다.</small>
+<div class="row"><label>대화 종류<select id="kind"><option value="channel">채널</option><option value="dm">1:1 DM</option></select></label><label><span id="sourceLabel">채널 이름</span><input id="sourceName" list="known" placeholder="예: 개발" maxlength="100" autocomplete="off"></label><datalist id="known"></datalist>
 <label>시작일<input id="fromDay" type="date"></label><label>종료일<input id="toDay" type="date"></label>
 <button id="resume">이어서 받기</button></div>
 <small id="rangeHint" role="status"></small>
@@ -94,8 +95,8 @@ article time{color:#737080}
 <textarea id="promptText" readonly hidden aria-label="GPT 요청문"></textarea>
 <hr><strong>2　GPT가 만든 JSON 가져오기</strong>
 <div class="row"><select id="policy" aria-label="중복 처리"><option value="skip">새 메시지만 추가</option><option value="update">기존 메시지도 갱신</option></select>
-<button id="pick">메시지 파일 열기</button></div>
-<small>현재 열어 둔 목록을 기준으로 원문 링크를 비교합니다. 이전 기록이 있다면 보관함을 먼저 열어 주세요.</small></div>
+<button id="only" aria-pressed="false" disabled>파일의 모든 대화 가져오기</button><button id="pick">메시지 파일 열기</button></div>
+<small>대화를 지정하면 JSON의 대화 이름이 일치하는 항목만 추가합니다. 버튼으로 범위를 전환할 수 있습니다. 현재 열어 둔 목록을 기준으로 원문 링크를 비교합니다. 이전 기록이 있다면 보관함을 먼저 열어 주세요.</small></div>
 <input id="file" type="file" multiple accept=".json" hidden>
 </section><details open><summary>이 브라우저의 보관함　<small id="stored"></small></summary>
 <p>개인 PC에서만 사용하세요. 이 브라우저를 쓰는 누구나 저장된 대화를 열 수 있습니다. 파일을 옮기거나 브라우저 데이터를 지우면 보관함을 잃을 수 있으니 원본도 보관하세요.</p>
@@ -127,26 +128,50 @@ function channelDates(){
  return latest
 }
 let latestByName=new Map()
+const conversationLabel=name=>name.startsWith('DM · ')?name:'# '+cleanName(name)
+const isDM=()=>el('kind').value==='dm'
+const targetName=()=>isDM()?el('sourceName').value.trim().replace(/^@/,'').trim():cleanName(el('sourceName').value)
+const targetKey=()=>isDM()?'DM · '+targetName():targetName()
+let only=false
+function restrictImport(value){
+ only=value
+ el('only').setAttribute('aria-pressed',String(value))
+ el('only').textContent=value?'가져올 대화: '+targetKey()+'만 ✓':'파일의 모든 대화 가져오기'
+}
 function setupCollector(active=''){
  latestByName=channelDates()
- el('known').replaceChildren(...[...latestByName.keys()].sort().map(name=>new Option(name,name)))
- el('sourceName').value=cleanName(active)
+ const dm=active.startsWith('DM · ')
+ el('kind').value=dm?'dm':'channel'
+ el('sourceLabel').textContent=dm?'상대방 이름 또는 Slack 멤버 ID':'채널 이름'
+ el('sourceName').placeholder=dm?'예: 김수진 또는 U로 시작하는 ID':'예: 개발'
+ el('known').replaceChildren(...[...latestByName.keys()].filter(n=>n.startsWith('DM · ')===dm).sort().map(n=>new Option(dm?n.slice(5):n,dm?n.slice(5):n)))
+ el('sourceName').value=dm?active.slice(5):cleanName(active)
  el('toDay').value=kstDay()
  sourceChanged()
 }
+el('kind').onchange=()=>setupCollector(isDM()?'DM · ':'')
+action('only',()=>restrictImport(!only))
 function sourceChanged(){
- const day=latestByName.get(cleanName(el('sourceName').value))
+ const day=latestByName.get(targetKey())
  el('resume').disabled=!day
  el('fromDay').value=day||kstDay(Date.now()-6*86400000)
  updateRequest()
+ restrictImport(!el('copy').disabled)
 }
 function updateRequest(){
- const name=cleanName(el('sourceName').value),from=el('fromDay').value,to=el('toDay').value
- const last=latestByName.get(name)
- const error=!name||/[<>#\s]/.test(name)?'채널명을 공백 없이 입력하거나 목록에서 선택하세요.':!from||!to||from>to?'시작일과 종료일을 확인하세요.':''
- el('rangeHint').textContent=error||(last?'마지막 보관 메시지 '+last+' · 이어서 받기는 이날부터 오늘까지 요청합니다.':'처음 보는 채널은 최근 7일을 제안합니다.')+' 날짜 기준은 한국 시간입니다.'
+ const name=targetName(),from=el('fromDay').value,to=el('toDay').value
+ const last=latestByName.get(targetKey())
+ const invalid=!name||/[<>#@]/.test(name)||(!isDM()&&/\s/.test(name))
+ const error=invalid?(isDM()?'대화 상대 한 명의 이름 또는 멤버 ID를 입력하세요.':'채널 이름 하나를 입력하세요.'):!from||!to||from>to?'시작일과 종료일을 확인하세요.':''
+ el('rangeHint').textContent=error||(last?'마지막 보관 메시지 '+last+' · 이날부터 이어서 요청합니다.':'처음 보는 대화는 최근 7일을 제안합니다.')+' 날짜 기준은 한국 시간입니다.'
+ el('only').disabled=invalid
  el('copy').disabled=el('preview').disabled=!!error
- el('promptText').value=error?'':request.replace('[채널명]',()=>'#'+name).replace('[시작일]',from).replace('[종료일]',to).replace('빈칸이 있으면 먼저 물어봐.','한국 시간 기준 양 끝 날짜를 포함하고, 이전 글에 이 기간 중 달린 답글도 가능한 범위에서 찾아줘. 채널명은 '+JSON.stringify(name)+'으로 통일해 줘. 같은 메시지의 원문 링크는 항상 같은 형식으로 작성해 줘. 결과가 없으면 빈 배열을 줘. 조회가 불완전한 경우 빠진 범위를 알려줘.')
+ const target=isDM()?JSON.stringify(name)+' 상대와 나 사이의 1:1 DM':'#'+name
+ const scope=isDM()?'그 상대와 내가 주고받은 메시지만 포함하고 그룹 DM, 채널, 다른 사람과의 DM은 제외해 줘. 동명이인 등으로 상대가 불분명하면 먼저 멤버 ID를 물어봐.':'해당 채널만 포함하고 다른 채널과 DM은 제외해 줘.'
+ el('promptText').value=error?'':request.replace('[시작일]',from).replace('[종료일]',to)
+  .replace('channel(채널명)','channel(대화 이름)')
+  .replace('빈칸이 있으면 먼저 물어봐.',()=>scope+' 한국 시간으로 양 끝 날짜를 포함하고 이전 글에 이 기간 중 달린 답글도 가능한 범위에서 찾아줘. 모든 항목의 channel 값은 '+JSON.stringify(targetKey())+'으로 통일해 줘. 원문 링크 형식은 일관되게 유지해 줘. 결과가 없으면 빈 배열을 주고 조회가 불완전하면 빠진 범위를 알려줘.')
+  .replace('[채널명]',()=>target)
  return !error
 }
 el('sourceName').oninput=sourceChanged
@@ -286,7 +311,7 @@ function sidebar(){
  const nav=el('channels')
  nav.replaceChildren()
  for(const [name,n] of counts){
-  const btn=node('button',name?'#  '+name:'전체 채널')
+  const btn=node('button',name?conversationLabel(name):'전체 대화')
   btn.append(node('span',String(n)))
   btn.setAttribute('aria-pressed',String(el('channel').value===name))
   btn.onclick=()=>{el('channel').value=name;el('channel').oninput();el('tools').scrollIntoView();nav.querySelector('[aria-pressed=true]').focus({preventScroll:true})}
@@ -354,7 +379,7 @@ function dashboard(list,hits){
  for(const title of ['채널','메시지','파일','마지막 메시지','최근 가져옴'])head.append(node('th',title))
  table.append(head)
  for(const r of stats.rows){
-  const tr=node('tr',''),first=node('td',''),link=node('button','# '+r.name)
+  const tr=node('tr',''),first=node('td',''),link=node('button',conversationLabel(r.name))
   link.onclick=()=>{mode='all';el('channel').value=r.name;limit=50;render();el('tools').scrollIntoView()}
   const bar=node('i','')
   bar.style.width=(100*r.count/stats.rows[0].count)+'%'
@@ -410,7 +435,7 @@ function render(){
   card.append(avatar,content)
   function add(tag,text){let n=node(tag,text);content.append(n);return n}
   add('strong',m.author)
-  if(!channel)add('small','#'+m.channel)
+  if(!channel)add('small',conversationLabel(m.channel))
   add('time',m.sent.slice(11,16))
   const parts=partsOf(m.body)
   add('div',parts.text).className='message'
@@ -465,7 +490,7 @@ function render(){
 }
 function reset(){
  mode='all';expanded.clear();setupCollector()
- el('channel').replaceChildren(new Option('전체 채널',''))
+ el('channel').replaceChildren(new Option('전체 대화',''))
  for(const c of [...new Set([...data.values()].map(m=>m.channel))].sort())el('channel').add(new Option(c,c))
  el('author').replaceChildren(new Option('모든 작성자',''))
  for(const name of [...new Set([...data.values()].map(m=>m.author))].sort((a,b)=>a.localeCompare(b,'ko')))el('author').add(new Option(name,name))
@@ -502,16 +527,18 @@ function merge(target,items){
  }
 }
 el('file').onchange=async function(){
+ const selected=only?targetKey():null
  const files=[...this.files];this.value='';if(!files.length)return
  try{
   const batches=await Promise.all(files.map(async f=>JSON.parse((await f.text()).replace(/^\uFEFF/,''))))
   const next=demo?new Map():new Map(data)
   const update=el('policy').value==='update'
   const importedAt=new Date().toISOString()
-  let added=0,repeated=0
+  let added=0,repeated=0,excluded=0
   for(const batch of batches){
    if(!Array.isArray(batch))throw Error()
    for(const row of batch){
+    if(selected&&typeof row?.channel==='string'&&cleanName(row.channel)!==selected){excluded++;continue}
     if(next.has(row?.url)){
      repeated++
      if(!update){merge(new Map(),[row]);continue}
@@ -519,9 +546,9 @@ el('file').onchange=async function(){
     merge(next,[{...row,importedAt}])
    }
   }
-  if(!added&&(!update||!repeated))return say('추가할 메시지가 없습니다. 중복 '+repeated+'건 · 현재 목록을 유지했습니다.')
+  if(!added&&(!update||!repeated))return say('다른 대화 제외 '+excluded+'건 · 추가할 메시지가 없습니다. 중복 '+repeated+'건 · 현재 목록을 유지했습니다.')
   if(update&&repeated&&!confirm('같은 링크의 메시지 '+repeated+'건을 가져온 내용으로 갱신할까요?'))return say('가져오기를 취소했습니다.')
-  data=next;demo=false;queueBackup();reset();panel(false);el('policy').value='skip';say('신규 '+added+'건 · '+(update?'갱신 ':'중복 제외 ')+repeated+'건 · 전체 '+data.size+'건 · 파일 · 보관함에서 전체 목록을 저장하세요.')
+  data=next;demo=false;queueBackup();reset();panel(false);el('policy').value='skip';say('다른 대화 제외 '+excluded+'건 · 신규 '+added+'건 · '+(update?'갱신 ':'중복 제외 ')+repeated+'건 · 전체 '+data.size+'건 · 파일 · 보관함에서 전체 목록을 저장하세요.')
  }catch{say('파일 형식을 확인하세요. 요청문으로 받은 JSON 배열이 필요합니다. 기존 목록은 유지됩니다.')}
 }
 action('save',()=>{
