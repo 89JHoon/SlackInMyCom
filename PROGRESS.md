@@ -30,3 +30,5 @@ SIMC1 메시지·첨부파일 통합 백업 및 병합 복원 구현. Node 모�
 
 ## 2026-12-22 macOS
 Tk 없이 실행하는 --test-core 추가. Python 3.9.6에서 python3 -S archive.py --test-core 및 node browser-test.cjs 통과. START.txt와 SlackInMyCom.html만 담은 팀 배포 ZIP 무결성 확인. 이 환경의 Tk 8.5에서 --test는 종료 코드 134로 중단됨. macOS GUI 및 실제 브라우저 폴더 쓰기는 추가 검증 필요.
+
+브라우저 검증 추가. node browser-smoke.cjs가 출력한 임시 폴더만 127.0.0.1에서 HTTP로 제공하고 첫 페이지의 PASS 또는 FAIL을 확인한다. 테스트 페이지는 별도 저장 키와 가상 파일을 사용하고 확인창을 자동 승인하므로 배포하지 않는다. macOS 내장 브라우저에서 샘플 채널 검색, JSON 가져오기, 새로고침 후 복원, 메모리 SIMC 생성 및 복원과 ❤️ 표시 확인. 실제 파일 다운로드, 폴더 권한, 첨부파일의 기기 간 전송은 미검증.
