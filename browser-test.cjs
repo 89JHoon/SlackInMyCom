@@ -1,4 +1,4 @@
-const fs=require('fs'),assert=require('assert')
+let showDirectoryPicker;const fs=require('fs'),assert=require('assert')
 const src=fs.readFileSync(require('path').join(__dirname,'SlackInMyCom.html'),'utf8').split('<script>')[1].split('</script>')[0]
 class Element{style={};setAttribute(){} scrollIntoView(){} value='';children=[];append(...nodes){this.children.push(...nodes)} add(){} replaceChildren(){this.children=[];this.value=''} querySelector(){return this} focus(){}}
 const all={},document={querySelector:()=>new Element(),getElementById:id=>all[id]??=new Element(),createElement:()=>new Element()},Option=class{}
@@ -151,5 +151,30 @@ assert(el('count').textContent.includes('1건 /'))
 el('dashboard').onclick();el('reset').onclick()
 assert.equal(el('title').textContent,'대시보드')
 assert.equal(el('author').value,'')
+const written=new Map()
+const fakeFolder={name:'test',async getFileHandle(name){
+ let blob
+ return {async createWritable(){return {write:b=>{blob=b},close:()=>written.set(name,blob)}}}
+}}
+showDirectoryPicker=async()=>fakeFolder
+await el('autoStart').onclick()
+assert(!folder)
+el('clear').onclick()
+input.files=[file([m])];await input.onchange()
+await el('autoStart').onclick()
+assert.equal(written.size,1)
+assert.equal((await unpack([...written.values()][0])).archive.size,1)
+data.get(m.url).starred=true
+changed();changed()
+assert(pending)
+await new Promise(resolve=>setTimeout(resolve,3300))
+assert.equal(written.size,2)
+assert((await unpack([...written.values()][1])).archive.get(m.url).starred)
+folder={name:'blocked',async getFileHandle(){throw new DOMException('denied','NotAllowedError')}}
+await runBackup()
+assert(el('autoState').textContent.includes('백업 실패'))
+assert.equal(written.size,2)
+queueBackup();el('autoStop').onclick()
+assert(!pending&&!folder&&!timer)
 console.log('PASS')
 })()`)

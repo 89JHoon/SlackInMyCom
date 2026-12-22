@@ -100,8 +100,10 @@ article time{color:#737080}
 <div class="row"><span id="usage">오프라인 사본 확인 중</span><button id="purge" disabled>사본 전체 삭제</button></div><hr><strong>다른 컴퓨터로 옮기기</strong>
 <p>먼저 옮길 목록을 열어 주세요. 검색 필터와 관계없이 전체 목록과 연결된 오프라인 사본을 한 파일로 저장합니다. 링크만 있는 파일은 내용이 포함되지 않습니다.</p>
 <div class="row"><button id="bundle">메시지와 파일 백업</button><button id="loadBundle">백업 복원</button><input hidden type="file" id="bundleInput" accept=".simc"></div>
-<small>개인 PC에서 직접 만든 백업만 복원하세요. 백업 파일은 암호화되지 않습니다.</small></details></div>
-<div id="status" role="status"></div>
+<small>개인 PC에서 직접 만든 백업만 복원하세요. 백업 파일은 암호화되지 않습니다.</small><hr><strong>폴더 자동 백업</strong>
+<p>실제 목록을 열고 개인 폴더를 선택하세요. 지금 한 번, 이후 변경이 멈춘 지 3초 뒤에 전체 백업을 새 파일로 저장합니다. 이전 파일은 직접 정리하세요. 창을 닫거나 새로고침하면 다시 켜야 합니다.</p>
+<div class="row"><button id="autoStart">폴더 선택하고 켜기</button><button id="autoNow">지금 백업</button><button id="autoStop">자동 백업 끄기</button></div></details></div>
+<div id="autoState" role="status" style="font-size:13px;color:#4f4670;padding-top:8px"></div><div id="status" role="status"></div>
 <div id="list"></div><button id="more" hidden>이전 메시지 50건 더 보기</button>
 <p>동료에게는 대화 파일을 제외하고 HTML 파일만 전달하세요.</p></main>
 <script>
@@ -217,7 +219,7 @@ async function editCopy(key,file){
  try{
   await storeOp('readwrite',s=>file?s.put(file,key):s.delete(key))
   if(file)localCopies.set(key,true);else localCopies.delete(key)
-  usage();render()
+  usage();render();queueBackup()
   say(file?'사본을 보관했습니다. 다음에 찾으려면 메시지 목록도 따로 저장하세요.':'오프라인 사본을 삭제했습니다.')
  }catch{say('사본 변경 실패 · 저장 공간과 브라우저 권한을 확인하세요.')}
 }
@@ -225,7 +227,7 @@ action('purge',async()=>{
  if(!confirm('현재 화면에 없는 사본까지 이 브라우저의 모든 오프라인 사본을 삭제할까요? PC 원본은 유지됩니다.'))return
  try{
   await storeOp('readwrite',s=>s.clear())
-  localCopies.clear();usage();render();say('오프라인 사본을 모두 삭제했습니다.')
+  localCopies.clear();usage();render();queueBackup();say('오프라인 사본을 모두 삭제했습니다.')
  }catch{say('사본을 삭제하지 못했습니다.')}
 })
 function offline(box,m,f){
@@ -268,6 +270,7 @@ function offline(box,m,f){
  button('사본 삭제',()=>{if(confirm('이 파일의 오프라인 사본을 삭제할까요?'))editCopy(key,null)})
 }
 function changed(){
+ queueBackup()
  render()
  say(demo?'연습용 변경 사항은 저장되지 않습니다.':'변경했습니다. 파일 · 보관함에서 전체 목록 보관 또는 합친 파일 저장을 눌러 주세요.')
 }
@@ -433,7 +436,7 @@ function reset(){
 }
 for(const id of ['q','start','end','channel','author'])el(id).oninput=()=>{limit=50;render()}
 action('reset',()=>{const previous=mode;reset();mode=previous;render()});action('more',()=>{limit+=50;render();el('tools').scrollIntoView()})
-action('clear',()=>{data.clear();demo=false;reset();panel(true);say('화면을 비웠습니다. 원본 파일은 그대로입니다.')})
+action('clear',()=>{if(folder)stopAuto();data.clear();demo=false;reset();panel(true);say('화면을 비웠습니다. 원본 파일은 그대로입니다.')})
 action('sample',()=>{
  if(data.size&&!demo){say('현재 목록을 저장한 뒤 화면 비우기를 눌러 주세요.');return}
  data.clear();demo=true
@@ -480,7 +483,7 @@ el('file').onchange=async function(){
   }
   if(!added&&(!update||!repeated))return say('추가할 메시지가 없습니다. 중복 '+repeated+'건 · 현재 목록을 유지했습니다.')
   if(update&&repeated&&!confirm('같은 링크의 메시지 '+repeated+'건을 가져온 내용으로 갱신할까요?'))return say('가져오기를 취소했습니다.')
-  data=next;demo=false;reset();panel(false);el('policy').value='skip';say('신규 '+added+'건 · '+(update?'갱신 ':'중복 제외 ')+repeated+'건 · 전체 '+data.size+'건 · 파일 · 보관함에서 전체 목록을 저장하세요.')
+  data=next;demo=false;queueBackup();reset();panel(false);el('policy').value='skip';say('신규 '+added+'건 · '+(update?'갱신 ':'중복 제외 ')+repeated+'건 · 전체 '+data.size+'건 · 파일 · 보관함에서 전체 목록을 저장하세요.')
  }catch{say('파일 형식을 확인하세요. 요청문으로 받은 JSON 배열이 필요합니다. 기존 목록은 유지됩니다.')}
 }
 action('save',()=>{
@@ -597,10 +600,79 @@ el('bundleInput').onchange=async function(){
    throw error
   }
   for(const key of copies.keys())localCopies.set(key,true)
-  data=merged;demo=false;usage();reset();checkStorage();panel(false)
+  data=merged;demo=false;queueBackup();usage();reset();checkStorage();panel(false)
   say('복원 완료 · 전체 메시지 '+data.size+'건 · 새 오프라인 사본 '+fresh.length+'개')
  })
 }
+
+let folder=null, timer=null, running=false, pending=false, revision=0, lastSuccess=''
+function autoStatus(msg){
+ el('autoState').textContent=(folder?'자동 백업 · '+folder.name+' · ':'')+msg+(lastSuccess?'　마지막 성공 '+lastSuccess:'')
+ el('autoStop').disabled=!folder
+ el('autoNow').disabled=!folder||running
+ el('autoStart').disabled=!!folder||running||typeof showDirectoryPicker!=='function'
+}
+function stopAuto(){
+ revision++;clearTimeout(timer);timer=null;pending=false;folder=null
+ autoStatus('자동 백업 꺼짐 · 기존 백업 파일은 유지됩니다.')
+}
+function queueBackup(){
+ if(!folder||demo||!data.size)return
+ revision++;pending=true
+ clearTimeout(timer)
+ autoStatus('변경됨 · 저장 대기 중')
+ timer=setTimeout(runBackup,3000)
+}
+async function runBackup(){
+ if(!folder||running||demo||!data.size)return
+ clearTimeout(timer);timer=null
+ const target=folder,version=revision
+ running=true;pending=false;autoStatus('백업 만드는 중…')
+ let stream,notice=''
+ try{
+  const snapshot=structuredClone(data)
+  if(references(snapshot).size&&!fileDB)throw Error('storage')
+  const {blob,count}=await createBundle(snapshot,key=>storeOp('readonly',s=>s.get(key)))
+  if(version!==revision)return
+  const name='SlackInMyCom-auto-'+new Date().toISOString().replace(/[:.]/g,'-')+'-'+crypto.randomUUID()+'.simc'
+  const handle=await target.getFileHandle(name,{create:true})
+  if(target!==folder)return
+  stream=await handle.createWritable()
+  await stream.write(blob)
+  if(target!==folder){await stream.abort();return}
+  await stream.close()
+  stream=null
+  if(target!==folder)return
+  lastSuccess=new Date().toLocaleString('ko-KR')
+  notice='저장 완료 · 메시지 '+snapshot.size+'건 · 사본 '+count+'개'
+ }catch(err){
+  if(stream)try{await stream.abort()}catch{}
+  if(version===revision){
+   const why=err.name==='NotAllowedError'?'폴더 쓰기 권한을 확인하세요.':err.name==='QuotaExceededError'?'저장 공간이 부족합니다.':err.message==='storage'?'첨부파일 저장소를 열지 못했습니다.':'폴더 접근 권한과 남은 공간을 확인하세요.'
+   notice='백업 실패 · '+why+' 지금 백업으로 재시도하세요.'
+  }
+ }finally{
+  running=false
+  if(!folder)autoStatus('자동 백업 꺼짐')
+  else if(pending)queueBackup()
+  else autoStatus(notice||'대기 중')
+ }
+}
+action('autoStart',async()=>{
+ if(!data.size||demo)return say('먼저 실제 메시지 파일이나 보관함을 열어 주세요.')
+ try{
+  const selected=await showDirectoryPicker({mode:'readwrite'})
+  if(!confirm('이 탭에서만 자동 백업을 켤까요? 현재 전체 메시지와 연결된 사본을 암호화 없이 선택 폴더에 저장합니다. 이전 백업은 자동 삭제하지 않습니다.'))return
+  folder=selected;lastSuccess=''
+  await runBackup()
+ }catch(err){autoStatus(err.name==='AbortError'?'폴더 선택 취소':'폴더 선택 불가 · 수동 백업을 사용하세요.')}
+})
+action('autoStop',stopAuto)
+action('autoNow',runBackup)
+autoStatus(typeof showDirectoryPicker==='function'?'자동 백업 꺼짐':'폴더 선택을 지원하지 않습니다. 수동 백업을 사용하세요.')
+if(typeof window!=='undefined')window.addEventListener('beforeunload',event=>{
+ if(pending||running){event.preventDefault();event.returnValue=''}
+})
 
 const storageKey='SlackInMyCom.archive.v1'
 let available=false
@@ -632,13 +704,13 @@ action('restore',()=>{
   const saved=new Map()
   merge(saved,JSON.parse(localStorage.getItem(storageKey)))
   if(data.size&&!demo&&!confirm('현재 화면을 저장된 목록으로 바꿀까요? 저장하지 않은 변경 사항은 사라집니다.'))return
-  data=saved;demo=false;reset();panel(false);say('보관함을 열었습니다. 목록을 변경한 뒤에는 전체 목록 보관을 다시 눌러 주세요.')
+  if(folder)stopAuto();data=saved;demo=false;reset();panel(false);say('보관함을 열었습니다. 목록을 변경한 뒤에는 전체 목록 보관을 다시 눌러 주세요.')
  }catch{checkStorage();say('저장된 목록을 읽지 못했습니다. 원본 파일을 열어 주세요.')}
 })
 action('forget',()=>{
  if(!confirm('메시지 보관함을 삭제할까요? 오프라인 사본은 별도입니다. 화면의 목록과 원본 파일도 유지됩니다.'))return
  try{
-  localStorage.removeItem(storageKey);checkStorage()
+  if(folder)stopAuto();localStorage.removeItem(storageKey);checkStorage()
   say('메시지 보관함을 삭제했습니다. 사본 전체 삭제와 화면 비우기는 별도입니다.')
  }catch{say('삭제하지 못했습니다. 브라우저 권한을 확인하세요.')}
 })
