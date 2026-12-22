@@ -27,3 +27,6 @@ SIMC1 메시지·첨부파일 통합 백업 및 병합 복원 구현. Node 모�
 작성자 필터와 대시보드 추가. Node 모의 화면에서 답글, 검색 조합, 집계, 채널 이동, 저장 및 백업 복원 확인. Python 테스트 통과. 브라우저 실화면은 미검증.
 선택 폴더에 탭 단위 자동 백업 구현. Node 모의 폴더로 최초 저장, 3초 변경 병합, 복원, 권한 거부, 중지 확인. Python 테스트 통과. 실제 브라우저 폴더 쓰기는 미검증.
 표준 이모지와 반응 개수 표시, 전용 이모지 대체 표기 추가. Node 모의 테스트 통과. 실제 브라우저 미검증.
+
+## 2026-12-22 macOS
+Tk 없이 실행하는 --test-core 추가. Python 3.9.6에서 python3 -S archive.py --test-core 및 node browser-test.cjs 통과. START.txt와 SlackInMyCom.html만 담은 팀 배포 ZIP 무결성 확인. 이 환경의 Tk 8.5에서 --test는 종료 코드 134로 중단됨. macOS GUI 및 실제 브라우저 폴더 쓰기는 추가 검증 필요.

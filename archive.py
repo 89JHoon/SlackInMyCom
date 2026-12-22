@@ -1,12 +1,10 @@
 import subprocess
 import json, sqlite3, sys, re, webbrowser
 from datetime import date
-from tkinter import ttk
 from pathlib import Path
-import tkinter as tk
-from tkinter import filedialog, messagebox, scrolledtext
 
-test = "--test" in sys.argv
+core_test = "--test-core" in sys.argv
+test = core_test or "--test" in sys.argv
 demo = "--demo" in sys.argv
 db = sqlite3.connect(":memory:" if test or demo else Path.home()/".slackinmycom.sqlite")
 db.execute("CREATE TABLE IF NOT EXISTS archive(url TEXT PRIMARY KEY, channel TEXT, author TEXT, sent TEXT, body TEXT)")
@@ -49,6 +47,31 @@ if demo or test:
             ("개발","준호",19,"한글 검색 테스트를 마쳤어요."),
             ("개발","수진",20,"발표 자료에 검색 화면을 넣을게요.")])]
     ingest(json.dumps(samples))
+
+if core_test:
+    assert len(search()) == 3
+    assert search("검색", "개발", "2026-12-20", "2026-12-20")[0][2] == "수진"
+    changed = dict(samples[0], body="수정")
+    ingest(json.dumps([changed]))
+    assert len(search()) == 3 and len(search("수정")) == 1
+    for action in (lambda: ingest(json.dumps([samples[0], {}])),
+                   lambda: search(start="2026-12-21", end="2026-12-20"),
+                   lambda: search(start="2026-02-30")):
+        try:
+            action()
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Expected invalid input to fail")
+    assert len(search("수정")) == 1
+    assert permalink("https://team.slack.com/archives/C12/p123")
+    assert not permalink("https://team.slack.com.example.org/archives/C12/p123")
+    db.close()
+    print("PASS core")
+    sys.exit(0)
+
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox, scrolledtext
 
 root = tk.Tk()
 root.title("SlackInMyCom  ·  " + ("샘플 모드" if demo else "로컬 보관함"))
