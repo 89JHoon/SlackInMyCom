@@ -41,9 +41,23 @@ article time{color:#737080}
  #tools{position:static}#heading{gap:6px}#heading h1{font-size:17px}
  #tools label{display:flex;flex:1;flex-direction:column;min-width:120px}article{padding:10px 0;gap:8px}
 }
+
+#views{display:grid;gap:4px}
+#views button{background:transparent;color:#f9f5ff;text-align:left;border:0;padding:8px 12px}
+#views button[aria-pressed=true],#views button:hover{background:#58447b}
+.star,.thread{font-size:13px;margin:6px 8px 0 0;padding:3px 10px;color:#496174}
+.star[aria-pressed=true]{background:#fff4cd;color:#744606;border-color:#ebce75}
+.thread{color:#006958;background:#edf8f5}
+.replies{border-left:3px solid #c4ded8;padding-left:10px;margin-top:12px}
+.replies article{grid-template-columns:32px minmax(0,1fr);gap:8px}
+.replies .avatar{height:32px}
+.fileitem{display:flex;align-items:center;flex-wrap:wrap;gap:9px;background:#f6f4fc;border:1px solid #e3deef;padding:9px 12px;border-radius:10px;margin:7px 0;max-width:540px}
+.fileitem a{margin-left:auto}
+.fileitem button{font-size:12px;padding:3px 6px}
+@media(max-width:760px){#views{display:flex;flex-wrap:wrap;margin-top:8px}#views button{font-size:13px;padding:6px 9px}}
 </style>
-<aside><header><b>S</b>SlackInMyCom</header><h2>내 채널</h2><nav id="channels" aria-label="채널 목록"></nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
-<main><div id="tools"><div id="heading"><h1 id="title">전체 채널</h1><div id="count"></div><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><input id="q" type="search" placeholder="작성자 또는 본문 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
+<aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button></div><h2>내 채널</h2><nav id="channels" aria-label="채널 목록"></nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
+<main><div id="tools"><div id="heading"><h1 id="title">전체 채널</h1><div id="count"></div><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
 </div>
 <div id="drawer"><section><h2>필요한 대화를 내 컴퓨터에서 찾아보세요</h2>
 <p>처음이라면 샘플로 연습해 보세요. 실제 대화는 요청문을 복사해 Slack이 연결된 GPT에 붙여넣고, 받은 JSON 파일을 열면 됩니다.</p>
@@ -58,7 +72,7 @@ article time{color:#737080}
 <script>
 const el=id=>document.getElementById(id), action=(id,fn)=>el(id).onclick=fn, say=t=>el('status').textContent=t
 let data=new Map(), demo=false, limit=50
-const request='Slack에서 [채널명]의 [시작일]부터 [종료일]까지 보관이 허용된 메시지를 찾아줘. 빈칸이 있으면 먼저 물어봐. UTF-8 JSON 배열 파일로 제공해 줘. 각 항목은 url(실제 Slack 메시지 고유 링크), channel(채널명), author(작성자), sent(한국 시각 YYYY-MM-DDTHH:MM:SS+09:00), body(본문) 다섯 개의 비어 있지 않은 문자열로 구성해 줘. 누락된 정보는 추측하지 말고 파일 밖에서 알려줘.'
+const request='Slack에서 [채널명]의 [시작일]부터 [종료일]까지 보관이 허용된 메시지를 찾아줘. 빈칸이 있으면 먼저 물어봐. UTF-8 JSON 배열 파일로 제공해 줘. 각 항목은 url(실제 Slack 메시지 고유 링크), channel(채널명), author(작성자), sent(한국 시각 YYYY-MM-DDTHH:MM:SS+09:00), body(본문) 다섯 개의 비어 있지 않은 문자열로 구성해 줘. 답글도 포함하고 답글에는 parentUrl(부모 원문의 url과 정확히 같은 링크)을 추가해 줘. 첨부파일은 files 배열에 name(파일명), url(확인된 Slack 파일 링크, 없으면 생략)을 담아 줘. 인증 토큰이나 임시 서명 링크는 제외해 줘. 파일만 있는 메시지의 body는 [첨부파일]로 적어 줘. 누락된 정보는 추측하지 말고 파일 밖에서 알려줘.'
 action('copy',async()=>{try{await navigator.clipboard.writeText(request);say('복사했습니다. GPT에 붙여넣고 채널과 기간을 지정하세요.')}catch{let t=el('promptText');t.hidden=false;t.value=request;t.select();say('선택된 요청문을 복사해 GPT에 붙여넣으세요.')}})
 function panel(open){
  el('drawer').hidden=!open
@@ -71,7 +85,27 @@ function node(tag,txt,cls){
  n.className=cls||''
  return n
 }
+let mode='all'
+const expanded=new Set()
+for(const key of ['all','stars','files'])action(key,()=>{
+ mode=key;el('channel').value='';limit=50;render();el('tools').scrollIntoView()
+})
+function fileLink(raw){
+ try{
+  const u=new URL(raw)
+  if(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&
+    (u.hostname==='files.slack.com'||(/^[a-z0-9-]+[.]slack[.]com$/.test(u.hostname)&&u.pathname.startsWith('/files/'))))return u.href
+ }catch{}
+ return ''
+}
+function changed(){
+ render()
+ say(demo?'연습용 변경 사항은 저장되지 않습니다.':'변경했습니다. 파일 · 보관함에서 전체 목록 보관 또는 합친 파일 저장을 눌러 주세요.')
+}
 function sidebar(){
+ for(const key of ['all','stars','files'])el(key).setAttribute('aria-pressed',String(mode===key))
+ el('stars').textContent='★ 즐겨찾기  '+[...data.values()].filter(x=>x.starred).length
+ el('files').textContent='첨부파일  '+[...data.values()].reduce((n,x)=>n+(x.files?.length||0),0)
  const counts=new Map([['',data.size]])
  for(const m of data.values())counts.set(m.channel,(counts.get(m.channel)||0)+1)
  const nav=el('channels')
@@ -86,22 +120,35 @@ function sidebar(){
 }
 function render(){
  const channel=el('channel').value
- el('title').textContent=channel?'# '+channel:'전체 채널'
+ el('title').textContent=({all:'대화',stars:'즐겨찾기',files:'첨부파일'})[mode]+(channel?' · # '+channel:'')
  sidebar()
  const [q,s,e]=['q','start','end'].map(id=>el(id).value.trim().toLowerCase())
- const hits=[...data.values()].filter(m=>(!channel||m.channel===channel)&&(!s||m.sent.slice(0,10)>=s)&&(!e||m.sent.slice(0,10)<=e)&&(m.author+' '+m.body).toLowerCase().includes(q)).sort((a,b)=>a.sent.localeCompare(b.sent))
+ const grouped=mode==='all'&&!q&&!s&&!e
+ const replies=new Map()
+ for(const m of data.values()){
+  const parent=data.get(m.parentUrl)
+  if(parent&&!parent.parentUrl&&parent.channel===m.channel){
+   if(!replies.has(parent.url))replies.set(parent.url,[])
+   replies.get(parent.url).push(m)
+  }
+ }
+ const hits=[...data.values()].filter(m=>(mode!=='stars'||m.starred)&&(mode!=='files'||m.files?.length)&&(!channel||m.channel===channel)&&(!s||m.sent.slice(0,10)>=s)&&(!e||m.sent.slice(0,10)<=e)&&(m.author+' '+m.body+' '+(m.files||[]).map(f=>f.name).join(' ')).toLowerCase().includes(q)).sort((a,b)=>a.sent.localeCompare(b.sent))
  el('count').textContent=(demo?'연습용 · ':'')+(s&&e&&s>e?'시작일과 종료일을 확인하세요':hits.length+'건 / 전체 '+data.size+'건')
  el('keep').disabled=demo||!data.size||!available
  el('save').disabled=demo||!data.size
- el('more').hidden=hits.length<=limit
+ const visible=grouped?hits.filter(m=>!replies.get(m.parentUrl)?.includes(m)):hits
+ el('more').hidden=visible.length<=limit
  const list=el('list'); list.replaceChildren()
  if(!hits.length)list.append(node('div',data.size?'조건에 맞는 메시지가 없습니다. 필터를 초기화해 보세요.':'샘플로 연습하거나 저장한 보관함을 열어 보세요.','empty'))
  let day=''
- for(const m of hits.slice(-limit)){
+ for(const m of visible.slice(-limit)){
   if(day!==m.sent.slice(0,10)){
    day=m.sent.slice(0,10)
    list.append(node('div',day,'day'))
   }
+  list.append(messageCard(m,false))
+ }
+ function messageCard(m,nested){
   const card=node('article',''),content=node('div','')
   const avatar=node('div',Array.from(m.author)[0],'avatar')
   avatar.style.background=['#e7dafa','#ccefe7','#ffe2ce','#d9e7ff'][m.author.codePointAt(0)%4]
@@ -114,10 +161,43 @@ function render(){
   if(/^https:\/\/[a-z0-9-]+\.slack\.com\/archives\/[A-Z0-9]+\/p\d+(?:\?\S*)?$/.test(m.url)){
    const a=add('a','Slack에서 원문 열기 ↗');a.href=m.url;a.target='_blank';a.rel='noopener noreferrer'
   }
-  list.append(card)
+  if(m.parentUrl&&!nested){
+   const parent=data.get(m.parentUrl)
+   add('div',parent&&parent.channel===m.channel?'↳ '+parent.author+'님의 글에 답글 · '+parent.body.slice(0,70):'↳ 원문이 보관되지 않은 답글').className='thread'
+  }
+  for(const f of m.files||[]){
+   const box=add('div','');box.className='fileitem'
+   box.append(node('strong','▤  '+f.name))
+   const link=fileLink(f.url)
+   if(link){
+    const a=node('a','Slack에서 열기 ↗');a.href=link;a.target='_blank';a.rel='noopener noreferrer';box.append(a)
+   }else box.append(node('small','파일명만 보관됨'))
+   const remove=node('button','목록에서 제외')
+   remove.onclick=()=>{
+    if(!confirm('이 보관 목록에서 파일 정보만 제외할까요? Slack의 원본은 유지됩니다.'))return
+    m.files=m.files.filter(x=>x!==f);changed()
+   }
+   box.append(remove)
+  }
+  const star=add('button',m.starred?'★ 즐겨찾기 해제':'☆ 즐겨찾기')
+  star.className='star';star.setAttribute('aria-pressed',String(!!m.starred))
+  star.onclick=()=>{m.starred=!m.starred;changed()}
+  const children=replies.get(m.url)
+  if(grouped&&!nested&&children){
+   const open=expanded.has(m.url)
+   const toggle=add('button','답글 '+children.length+'개 '+(open?'접기':'보기'))
+   toggle.className='thread';toggle.setAttribute('aria-expanded',String(open))
+   toggle.onclick=()=>{if(open)expanded.delete(m.url);else expanded.add(m.url);render()}
+   if(open){
+    const group=add('div','');group.className='replies'
+    for(const child of children.sort((a,b)=>a.sent.localeCompare(b.sent)))group.append(messageCard(child,true))
+   }
+  }
+  return card
  }
 }
 function reset(){
+ mode='all';expanded.clear()
  el('channel').replaceChildren(new Option('전체 채널',''))
  for(const c of [...new Set([...data.values()].map(m=>m.channel))].sort())el('channel').add(new Option(c,c))
  for(const id of ['q','start','end'])el(id).value=''
@@ -128,16 +208,27 @@ action('reset',reset);action('more',()=>{limit+=50;render();el('tools').scrollIn
 action('clear',()=>{data.clear();demo=false;reset();panel(true);say('화면을 비웠습니다. 원본 파일은 그대로입니다.')})
 action('sample',()=>{
  if(data.size&&!demo){say('현재 목록을 저장한 뒤 화면 비우기를 눌러 주세요.');return}
- demo=true
- ;['금요일에 발표가 있어요.','한글 검색을 테스트했어요.','발표 자료에 검색 화면을 넣을게요.'].forEach((body,i)=>data.set(i,{body,author:['민지','준호','수진'][i],channel:i?'개발':'공지',sent:'2026-12-'+(18+i)+'T10:30:00+09:00',url:''}))
- reset();panel(false);say('채널에서 개발을 고르고 발표를 검색해 보세요. 실제 파일을 열면 샘플은 자동으로 사라집니다.')
+ data.clear();demo=true
+ ;['금요일에 발표가 있어요.','한글 검색을 테스트했어요.','발표 자료에 검색 화면을 넣을게요.'].forEach((body,i)=>data.set('demo'+i,{body,author:['민지','준호','수진'][i],channel:i?'개발':'공지',sent:'2026-12-'+(18+i)+'T10:30:00+09:00',url:'demo'+i}))
+ data.get('demo2').files=[{name:'발표 자료.pdf'}]
+ data.set('reply',{url:'reply',parentUrl:'demo2',channel:'개발',author:'준호',sent:'2026-12-20T10:42:00+09:00',body:'확인했어요. 최종본도 공유해 주세요.'})
+ reset();panel(false);say('개발 채널에서 답글을 펼치고 별표를 눌러 보세요. 실제 파일을 열면 샘플은 자동으로 사라집니다.')
 })
 action('pick',()=>el('file').click())
 function merge(target,items){
  if(!Array.isArray(items)||!items.length)throw Error()
  for(const m of items){
   if(!['url','author','channel','sent','body'].every(k=>typeof m?.[k]==='string'&&m[k].trim())||!m.url.startsWith('https://'))throw Error()
-  const {url,channel,author,sent,body}=m;target.set(url,{url,channel,author,sent,body})
+  const {url,channel,author,sent,body}=m;const prev=target.get(url)
+  const parentUrl=m.parentUrl??prev?.parentUrl??''
+  if(typeof parentUrl!=='string'||parentUrl===url||(parentUrl&&!parentUrl.startsWith('https://')))throw Error()
+  const files=m.files??prev?.files??[]
+  if(!Array.isArray(files))throw Error()
+  const clean=files.map(f=>{
+   if(typeof f?.name!=='string'||!f.name.trim())throw Error()
+   return {name:f.name,url:fileLink(f.url)}
+  })
+  target.set(url,{url,channel,author,sent,body,parentUrl,files:clean,starred:prev?.starred??(m.starred===true)})
  }
 }
 el('file').onchange=async function(){
