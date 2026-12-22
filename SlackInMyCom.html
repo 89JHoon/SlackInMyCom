@@ -582,9 +582,6 @@ function render(){
     chip.title=r.name;group.append(chip)
    }
   }
-  if(/^https:\/\/[a-z0-9-]+\.slack\.com\/archives\/[A-Z0-9]+\/p\d+(?:\?\S*)?$/.test(m.url)){
-   const a=add('a','Slack에서 원문 열기 ↗');a.href=m.url;a.target='_blank';a.rel='noopener noreferrer'
-  }
   if(m.parentUrl&&!nested){
    const parent=data.get(m.parentUrl)
    add('div',parent&&parent.channel===m.channel?'↳ '+parent.author+'님의 글에 답글 · '+plainTags(partsOf(parent.body).text).slice(0,70):'↳ 원문이 보관되지 않은 답글').className='thread'
