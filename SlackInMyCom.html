@@ -75,6 +75,9 @@ article time{color:#737080}
 .stats th:first-child,.stats td:first-child{text-align:left}
 .stats button{color:#006958;padding:2px 0;border:0}
 .stats td i{display:block;height:4px;border-radius:6px;background:#45b49a;margin-top:4px}
+.reactionRow{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.reactionRow span{float:none;border:1px solid #dce1ec;border-radius:18px;background:#f5f7fc;padding:3px 10px;color:#3c465f;font-size:14px}
+.message,.reactionRow{font-family:system-ui,"Segoe UI Emoji","Apple Color Emoji",sans-serif}
 </style>
 <aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="dashboard">대시보드</button><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button></div><h2>내 채널</h2><nav id="channels" aria-label="채널 목록"></nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
 <main><div id="tools"><div id="heading"><h1 id="title">전체 채널</h1><div id="count"></div><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
@@ -290,6 +293,33 @@ function sidebar(){
   nav.append(btn)
  }
 }
+
+const icons=new Map(Object.entries({"+1": "👍", "-1": "👎", "100": "💯", "alarm_clock": "⏰", "bell": "🔔", "bento": "🍱", "blush": "😊", "books": "📚", "bow": "🙇", "briefcase": "💼", "bulb": "💡", "calendar": "📆", "camera": "📷", "camera_with_flash": "📸", "car": "🚗", "cat": "🐱", "chair": "🪑", "checkered_flag": "🏁", "cherry_blossom": "🌸", "christmas_tree": "🎄", "clap": "👏", "clapper": "🎬", "clipboard": "📋", "clock1": "🕐", "clock8": "🕗", "clock9": "🕘", "coffee": "☕", "cold_face": "🥶", "computer": "💻", "couple_with_heart": "💑", "crescent_moon": "🌙", "dart": "🎯", "date": "📅", "dog": "🐶", "envelope_with_arrow": "📩", "eyes": "👀", "fire": "🔥", "fork_and_knife": "🍴", "four_leaf_clover": "🍀", "frame_with_picture": "🖼", "gear": "⚙", "gem": "💎", "gift": "🎁", "grin": "😁", "handshake": "🤝", "hatching_chick": "🐣", "heart": "❤️", "heart_eyes": "😍", "heartpulse": "💗", "heavy_check_mark": "✔", "hourglass": "⌛", "hourglass_flowing_sand": "⏳", "inbox_tray": "📥", "iphone": "📱", "joy": "😂", "laughing": "😆", "left_speech_bubble": "🗨", "link": "🔗", "loudspeaker": "📢", "love_letter": "💌", "lower_left_fountain_pen": "🖋️", "mag": "🔍", "mag_right": "🔎", "mantelpiece_clock": "🕰", "mega": "📣", "memo": "📝", "microphone": "🎤", "money_with_wings": "💸", "moneybag": "💰", "muscle": "💪", "no_good": "🙅", "ok_hand": "👌", "oncoming_automobile": "🚘", "one": "1️⃣", "open_file_folder": "📂", "page_facing_up": "📄", "panda_face": "🐼", "party_popper": "🎉", "pencil": "📝", "pencil2": "✏", "point_down": "👇", "point_left": "👈", "point_right": "👉", "pray": "🙏", "pushpin": "📌", "question": "❓", "rainbow": "🌈", "raised_hands": "🙌", "raising_hand": "🙋", "red_heart": "❤", "relaxed": "☺", "revolving_hearts": "💞", "rice": "🍚", "robot_face": "🤖", "rocket": "🚀", "rolling_on_the_floor_laughing": "🤣", "rotating_light": "🚨", "round_pushpin": "📍", "sandwich": "🥪", "santa": "🎅", "scarf": "🧣", "school_satchel": "🎒", "scream": "😱", "seedling": "🌱", "shushing_face": "🤫", "signal_strength": "📶", "slightly_smiling_face": "🙂", "smile": "😄", "smiling_face_with_3_hearts": "🥰", "snake": "🐍", "sneezing_face": "🤧", "snowflake": "❄", "snowman": "☃", "sob": "😭", "sparkles": "✨", "speech_balloon": "💬", "spiral_calendar_pad": "🗓", "star": "⭐", "star2": "🌟", "stopwatch": "⏱", "studio_microphone": "🎙", "sun_with_face": "🌞", "sunglasses": "😎", "sunny": "☀️", "sunrise": "🌅", "tada": "🎉", "thinking_face": "🤔", "thought_balloon": "💭", "three": "3️⃣", "thumbsdown": "👎", "thumbsup": "👍", "two": "2️⃣", "two_hearts": "💕", "umbrella_with_rain_drops": "☔", "warning": "⚠️", "wave": "👋", "whale": "🐳", "white_check_mark": "✅", "wink": "😉", "writing_hand": "✍", "x": "❌", "male-technologist": "👨‍💻", "woman-bowing": "🙇‍♀️", "smiling_face_with_tear": "🥲", "face_with_peeking_eye": "🫣", "skin-tone-2": "🏻", "skin-tone-3": "🏼", "skin-tone-4": "🏽", "skin-tone-5": "🏾", "skin-tone-6": "🏿"}))
+const equivalents=Object.entries({"ax": "🔹", "감사": "🙏", "박수": "👏", "clap": "👏", "완료": "✅", "넵": "🙋", "비상": "🚨", "화이팅": "💪", "최고": "👍", "집중": "👀", "밥먹": "🍚", "danc": "💃", "hearts": "💕", "우비": "☔", "참잘": "💯", "meow": "🐱", "좋아": "👍", "ㅠㅠ": "😭", "헉": "😮", "우와": "🤩", "bowtie": "🎀", "party": "🥳", "rainbow": "🌈", "eevee": "🐾", "charm": "✨"})
+function emojiName(name){
+ if(icons.has(name))return icons.get(name)
+ const match=equivalents.find(([key])=>name.includes(key))
+ return (match?match[1]:'🔹')+' '+name
+}
+function emojiText(text){
+ return text.replace(/https?:\/\/[^\s>|]+|:([a-zA-Z0-9_+가-힣-]+):/g,(raw,key)=>{
+  if(!key||/^\d+$/.test(key)&&key!=='100')return raw
+  if(key==='ax')return '🔹 AX';if(!icons.has(key)&&!equivalents.some(([k])=>key.includes(k)))return raw
+  return emojiName(key)
+ })
+}
+function partsOf(body){
+ const reactions=[]
+ const lines=body.split('\n').filter(line=>{
+  if(!/^Reactions: [^, ]+ \(\d+\)(?:, [^, ]+ \(\d+\))*$/.test(line))return true
+  for(const item of line.slice(11).split(', ')){
+   const [,name,count]=item.match(/^(.+) \((\d+)\)$/)
+   reactions.push({name,count,symbol:name.split('::').map(emojiName).join('')})
+  }
+  return false
+ })
+ return {text:emojiText(lines.join('\n')),reactions}
+}
 function summarize(items){
  const groups=new Map(),people=new Set()
  let files=0,stars=0,replies=0,latest=0
@@ -352,7 +382,7 @@ function render(){
    replies.get(parent.url).push(m)
   }
  }
- const hits=[...data.values()].filter(m=>(!author||m.author===author)&&(mode!=='stars'||m.starred)&&(mode!=='files'||m.files?.length)&&(!channel||m.channel===channel)&&(!s||m.sent.slice(0,10)>=s)&&(!e||m.sent.slice(0,10)<=e)&&(m.author+' '+m.body+' '+(m.files||[]).map(f=>f.name).join(' ')).toLowerCase().includes(q)).sort((a,b)=>a.sent.localeCompare(b.sent))
+ const hits=[...data.values()].filter(m=>(!author||m.author===author)&&(mode!=='stars'||m.starred)&&(mode!=='files'||m.files?.length)&&(!channel||m.channel===channel)&&(!s||m.sent.slice(0,10)>=s)&&(!e||m.sent.slice(0,10)<=e)&&(m.author+' '+m.body+' '+(q?emojiText(m.body):'')+' '+(m.files||[]).map(f=>f.name).join(' ')).toLowerCase().includes(q)).sort((a,b)=>a.sent.localeCompare(b.sent))
  el('count').textContent=(demo?'연습용 · ':'')+(s&&e&&s>e?'시작일과 종료일을 확인하세요':hits.length+'건 / 전체 '+data.size+'건')
  el('keep').disabled=demo||!data.size||!available
  el('save').disabled=demo||!data.size
@@ -382,13 +412,21 @@ function render(){
   add('strong',m.author)
   if(!channel)add('small','#'+m.channel)
   add('time',m.sent.slice(11,16))
-  add('div',m.body).className='message'
+  const parts=partsOf(m.body)
+  add('div',parts.text).className='message'
+  if(parts.reactions.length){
+   const group=add('div','');group.className='reactionRow'
+   for(const r of parts.reactions){
+    const chip=node('span',r.symbol+' '+r.count)
+    chip.title=r.name;group.append(chip)
+   }
+  }
   if(/^https:\/\/[a-z0-9-]+\.slack\.com\/archives\/[A-Z0-9]+\/p\d+(?:\?\S*)?$/.test(m.url)){
    const a=add('a','Slack에서 원문 열기 ↗');a.href=m.url;a.target='_blank';a.rel='noopener noreferrer'
   }
   if(m.parentUrl&&!nested){
    const parent=data.get(m.parentUrl)
-   add('div',parent&&parent.channel===m.channel?'↳ '+parent.author+'님의 글에 답글 · '+parent.body.slice(0,70):'↳ 원문이 보관되지 않은 답글').className='thread'
+   add('div',parent&&parent.channel===m.channel?'↳ '+parent.author+'님의 글에 답글 · '+partsOf(parent.body).text.slice(0,70):'↳ 원문이 보관되지 않은 답글').className='thread'
   }
   for(const f of m.files||[]){
    const box=add('div','');box.className='fileitem'
