@@ -209,5 +209,13 @@ hitOffset=49;el('prevHit').onclick();assert.equal(limit,100);assert.equal(hitOff
 el('nextHit').onclick();assert.equal(hitOffset,49)
 el('q').value='없는단어';el('q').oninput();assert.equal(hitCount,0)
 el('q').value='';el('q').oninput();assert(el('matchNav').hidden)
+const tagText='<@U123|김예시 (개발팀)>님, <@U123> <!channel> a@b.com'
+data.clear();data.set(m.url,{...m,body:tagText});reset()
+assert.equal(plainTags(tagText),'@김예시님, @김예시 @channel a@b.com')
+assert.equal(plainTags('<@U999>'),'@사용자')
+assert.equal(plainTags('<@U555|예시[팀]>'),'@예시')
+el('q').value='@김예시';el('q').oninput()
+assert.equal(hitCount,1);assert.equal(data.get(m.url).body,tagText)
+assert.equal(el('list').children[1].children[1].children[3].children[0].title,'김예시 (개발팀) · U123')
 console.log('PASS')
 })()`)

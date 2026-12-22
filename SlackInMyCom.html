@@ -83,6 +83,8 @@ article.currentHit{background:#f8f5ff;box-shadow:inset 4px 0 #7455b3;padding-lef
 .currentHit mark{background:#ffca51}
 #matchNav{margin-top:8px;font-size:14px;color:#564774}
 #matchNav button{padding:4px 10px;margin-right:6px}
+.mention{background:#e5f2ff;color:#14517b;border-radius:5px;padding:1px 4px;font-weight:600;overflow-wrap:anywhere}
+.mention:hover{background:#cfe7ff}
 </style>
 <aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="dashboard">대시보드</button><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button></div><h2>내 대화</h2><nav id="channels" aria-label="대화 목록"></nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
 <main><div id="tools"><div id="heading"><h1 id="title">전체 대화</h1><div id="count"></div><button id="latest" hidden>최신 ↓</button><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
@@ -340,6 +342,42 @@ function emojiText(text){
   return emojiName(key)
  })
 }
+const mentionDefaults={}
+const mentionPattern=/<(?:@([UW][A-Z0-9]+)|!(channel|here|everyone|subteam\^[A-Z0-9]+))(?:\|([^<>\n]+))?>/g
+let mentionNames=new Map()
+function indexMentions(){
+ mentionNames=new Map(Object.entries(mentionDefaults))
+ for(const m of data.values()){
+  if(!m.body.includes('<@'))continue
+  for(const [,id,,label] of m.body.matchAll(mentionPattern)){
+   if(id&&label?.trim())mentionNames.set(id,label.trim())
+  }
+ }
+}
+function displayTag(raw,id,group,label){
+ const full=(label?.trim()||mentionNames.get(id)||(group?.startsWith('subteam')?'그룹':group)||'사용자').replace(/^@/,'')
+ const short=full.replace(/\s*[(（\[].*$/u,'').replace(/\s+[A-Za-z]+[-_ ]?\d+기$/,'').trim()||full
+ return {text:'@'+short,title:full+(id?' · '+id:'')}
+}
+function plainTags(text){
+ return text.replace(mentionPattern,(...args)=>displayTag(...args).text)
+}
+function renderBody(box,text,q){
+ box.className='message'
+ if(!text.match(mentionPattern)){box.textContent=text;highlight(box,q);return}
+ mentionPattern.lastIndex=0
+ let pos=0
+ const addText=part=>{if(part)box.append(highlight(node('span',part),q))}
+ for(const match of text.matchAll(mentionPattern)){
+  addText(text.slice(pos,match.index))
+  const tag=displayTag(...match)
+  const chip=node('span',tag.text,'mention')
+  chip.title=tag.title
+  box.append(highlight(chip,q))
+  pos=match.index+match[0].length
+ }
+ addText(text.slice(pos))
+}
 function partsOf(body){
  const reactions=[]
  const lines=body.split('\n').filter(line=>{
@@ -479,6 +517,7 @@ if(typeof window!=='undefined'){
  document.querySelector('main').addEventListener('scroll',onScroll,{passive:true})
 }
 function render(){
+ indexMentions()
  el('latest').hidden=mode==='dashboard'||!data.size
  for(const url of previewUrls)URL.revokeObjectURL(url)
  previewUrls.clear()
@@ -496,7 +535,7 @@ function render(){
    replies.get(parent.url).push(m)
   }
  }
- const hits=[...data.values()].filter(m=>(!author||m.author===author)&&(mode!=='stars'||m.starred)&&(mode!=='files'||m.files?.length)&&(!channel||m.channel===channel)&&(!s||m.sent.slice(0,10)>=s)&&(!e||m.sent.slice(0,10)<=e)&&(m.author+' '+m.body+' '+(q?emojiText(m.body):'')+' '+(m.files||[]).map(f=>f.name).join(' ')).toLowerCase().includes(q)).sort((a,b)=>a.sent.localeCompare(b.sent))
+ const hits=[...data.values()].filter(m=>(!author||m.author===author)&&(mode!=='stars'||m.starred)&&(mode!=='files'||m.files?.length)&&(!channel||m.channel===channel)&&(!s||m.sent.slice(0,10)>=s)&&(!e||m.sent.slice(0,10)<=e)&&(m.author+' '+m.body+' '+(q?plainTags(emojiText(m.body)):'')+' '+(m.files||[]).map(f=>f.name).join(' ')).toLowerCase().includes(q)).sort((a,b)=>a.sent.localeCompare(b.sent))
  el('count').textContent=(demo?'연습용 · ':'')+(s&&e&&s>e?'시작일과 종료일을 확인하세요':hits.length+'건 / 전체 '+data.size+'건')
  el('keep').disabled=demo||!data.size||!available
  el('save').disabled=demo||!data.size
@@ -535,7 +574,7 @@ function render(){
   if(!channel)add('small',conversationLabel(m.channel))
   add('time',m.sent.slice(11,16))
   const parts=partsOf(m.body)
-  highlight(add('div',parts.text),q).className='message'
+  renderBody(add('div',''),parts.text,q)
   if(parts.reactions.length){
    const group=add('div','');group.className='reactionRow'
    for(const r of parts.reactions){
@@ -548,7 +587,7 @@ function render(){
   }
   if(m.parentUrl&&!nested){
    const parent=data.get(m.parentUrl)
-   add('div',parent&&parent.channel===m.channel?'↳ '+parent.author+'님의 글에 답글 · '+partsOf(parent.body).text.slice(0,70):'↳ 원문이 보관되지 않은 답글').className='thread'
+   add('div',parent&&parent.channel===m.channel?'↳ '+parent.author+'님의 글에 답글 · '+plainTags(partsOf(parent.body).text).slice(0,70):'↳ 원문이 보관되지 않은 답글').className='thread'
   }
   for(const f of m.files||[]){
    const box=add('div','');box.className='fileitem'
