@@ -3,13 +3,16 @@
 <title>SlackInMyCom · 메시지 보관함</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#252036;font:15px/1.65 system-ui,sans-serif}header{background:#332342;color:white;padding:22px 5%;font-size:21px;font-weight:750}main{max-width:1000px;margin:auto;padding:20px}h1{font-size:26px;margin:0 0 8px}p{margin:6px 0 16px;color:#56576d}section,article{background:white;border:1px solid #e2e3ea;border-radius:14px;padding:20px;margin:12px 0}button,input,select{font:inherit;border:1px solid #ccd0da;padding:9px 13px;background:white;border-radius:8px;color:inherit;min-width:0}button{cursor:pointer;font-weight:650}button:hover{background:#eef4f5}button:disabled{opacity:.48;cursor:default}#pick{background:#006958;color:white;border-color:#006958}.row{display:flex;flex-wrap:wrap;gap:9px;align-items:center}#q{flex:1;min-width:180px}small,#status{color:#146759}#status{margin-top:12px}article div{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}article span{float:right;color:#666b7e;font-size:13px}a{color:#006958}textarea{width:100%;height:130px}label{font-size:13px}#count{margin:14px 0;font-weight:bold}select{max-width:240px}
-</style>
+details{background:#ede9f4;padding:14px 20px;border-radius:14px;margin:16px 0}summary{cursor:pointer;font-weight:700}details p{font-size:14px;margin:6px 0 12px}#forget{color:#98384a}button:focus-visible{outline:3px solid #008476}</style>
 <header>SlackInMyCom　<small style="color:#b8e6dc">내 메시지 보관함</small></header>
 <main><section><h1>필요한 대화를 내 컴퓨터에서 찾아보세요</h1>
 <p>처음이라면 샘플로 연습해 보세요. 실제 대화는 요청문을 복사해 Slack이 연결된 GPT에 붙여넣고, 받은 JSON 파일을 열면 됩니다.</p>
 <div class="row"><button id="sample">샘플로 연습</button><button id="copy">요청문 복사</button><button id="pick">메시지 파일 열기</button><button id="save" disabled>합친 파일 저장</button><button id="clear">화면 비우기</button></div>
 <input id="file" type="file" multiple accept=".json" hidden><textarea id="promptText" hidden aria-label="GPT 요청문"></textarea>
-<div id="status" role="status">이 페이지는 데이터를 전송하지 않습니다. 창을 닫으면 목록이 사라지니 원본 파일을 보관하세요.</div></section>
+<div id="status" role="status">자동 저장은 꺼져 있습니다. 파일을 열고 아래에서 보관 여부를 선택하세요.</div></section>
+<details open><summary>이 브라우저의 보관함　<small id="stored"></small></summary>
+<p>개인 PC에서만 사용하세요. 이 브라우저를 쓰는 누구나 저장된 대화를 열 수 있습니다. 파일을 옮기거나 브라우저 데이터를 지우면 보관함을 잃을 수 있으니 원본도 보관하세요.</p>
+<div class="row"><button id="keep" disabled>전체 목록 보관</button><button id="restore" disabled>보관함 열기</button><button id="forget" disabled>보관함 삭제</button></div></details>
 <div class="row"><select id="channel" aria-label="채널"></select><input id="q" type="search" placeholder="작성자 또는 본문 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
 <div id="count"></div><div id="list"></div><button id="more" hidden>50건 더 보기</button>
 <p>메시지 파일은 암호화되지 않습니다. 회사의 보관 정책을 확인하고 동료에게는 이 HTML 파일만 전달하세요.</p></main>
@@ -22,6 +25,7 @@ function render(){
  const [c,q,s,e]=['channel','q','start','end'].map(id=>el(id).value.trim().toLowerCase())
  const hits=[...data.values()].filter(m=>(!c||m.channel.toLowerCase()===c)&&(!s||m.sent.slice(0,10)>=s)&&(!e||m.sent.slice(0,10)<=e)&&(m.author+' '+m.body).toLowerCase().includes(q)).sort((a,b)=>b.sent.localeCompare(a.sent))
  el('count').textContent=(demo?'연습용 · ':'')+(s&&e&&s>e?'시작일과 종료일을 확인하세요':hits.length+'건 / 전체 '+data.size+'건')
+ el('keep').disabled=demo||!data.size||!available
  el('save').disabled=demo||!data.size
  el('more').hidden=hits.length<=limit
  const list=el('list'); list.replaceChildren()
@@ -70,5 +74,46 @@ el('file').onchange=async function(){
 action('save',()=>{
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify([...data.values()],null,2)],{type:'application/json'}));a.download='SlackInMyCom-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 })
+const storageKey='SlackInMyCom.archive.v1'
+let available=false
+function checkStorage(){
+ let raw=null
+ try{
+  raw=localStorage.getItem(storageKey)
+  available=true
+  el('stored').textContent=raw?'저장된 목록 있음':'비어 있음'
+ }catch{
+  available=false
+  el('stored').textContent='저장 불가 · 파일로 저장하세요'
+ }
+ el('forget').disabled=el('restore').disabled=!raw
+ el('keep').disabled=!available||demo||!data.size
+}
+action('keep',()=>{
+ if(!data.size||demo)return
+ try{
+  const old=localStorage.getItem(storageKey)
+  if(!confirm('필터와 관계없이 전체 '+data.size+'건을 이 브라우저에 암호화 없이 저장합니다. '+(old?'기존 보관함을 교체할까요?':'저장할까요?')))return
+  localStorage.setItem(storageKey,JSON.stringify([...data.values()]))
+  checkStorage()
+  say('전체 '+data.size+'건을 보관했습니다. 다음에는 같은 브라우저에서 이 파일을 열고 보관함 열기를 누르세요.')
+ }catch{say('저장 공간이나 브라우저 권한을 확인하세요. 합친 파일 저장으로 백업할 수 있습니다.')}
+})
+action('restore',()=>{
+ try{
+  const saved=new Map()
+  merge(saved,JSON.parse(localStorage.getItem(storageKey)))
+  if(data.size&&!demo&&!confirm('현재 화면을 저장된 목록으로 바꿀까요? 저장하지 않은 변경 사항은 사라집니다.'))return
+  data=saved;demo=false;reset();say('보관함을 열었습니다. 목록을 변경한 뒤에는 전체 목록 보관을 다시 눌러 주세요.')
+ }catch{checkStorage();say('저장된 목록을 읽지 못했습니다. 원본 파일을 열어 주세요.')}
+})
+action('forget',()=>{
+ if(!confirm('브라우저 보관함을 영구 삭제할까요? 화면의 목록과 원본 파일은 유지됩니다.'))return
+ try{
+  localStorage.removeItem(storageKey);checkStorage()
+  say('보관함을 삭제했습니다. 화면에서도 숨기려면 화면 비우기를 누르세요.')
+ }catch{say('삭제하지 못했습니다. 브라우저 권한을 확인하세요.')}
+})
+checkStorage()
 reset()
 </script></html>
