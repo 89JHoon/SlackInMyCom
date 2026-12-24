@@ -1,7 +1,7 @@
 let showDirectoryPicker;const fs=require('fs'),assert=require('assert')
 const src=fs.readFileSync(require('path').join(__dirname,'SlackInMyCom.html'),'utf8').split('<script>')[1].split('</script>')[0]
 class Element{style={};setAttribute(){} scrollIntoView(){} value='';children=[];append(...nodes){this.children.push(...nodes)} add(){} replaceChildren(){this.children=[];this.value=''} querySelector(){return this} focus(){}}
-const all={},document={querySelector:()=>new Element(),getElementById:id=>all[id]??=new Element(),createElement:()=>new Element()},Option=class{}
+const all={},document={querySelector:()=>new Element(),getElementById:id=>all[id]??=new Element(),createElement:tag=>Object.assign(new Element(),{tag})},Option=class{}
 let saved=null; const confirm=()=>true,localStorage={getItem:()=>saved,setItem:(k,v)=>saved=v,removeItem:()=>saved=null};eval(src+`
 ;(async()=>{
 await ready
@@ -212,6 +212,16 @@ assert(!pending&&!folder&&!timer)
 assert.equal(emojiText(':point_right::skin-tone-2: 8:00-10:00'),'👉🏻 8:00-10:00')
 assert.equal(emojiText(':loudspeaker: :blush:'),'📢 😊')
 assert.equal(partsOf('Reactions: white_check_mark (2), +1 (3)').reactions[1].symbol,'👍')
+const backtick=String.fromCharCode(96), backslash=String.fromCharCode(92)
+const formatted=node('div','')
+renderBody(formatted,'문장 *공지 <@U123|김예시>* **마감** 2*3*4','')
+assert.deepEqual(formatted.children.filter(x=>x.tag==='strong').map(x=>x.children.length||x.textContent),[2,'마감'])
+assert.equal(formatted.children.find(x=>x.tag==='strong').children[1].textContent,'@김예시')
+assert.equal(plainTags('새 *공지* 확인'),'새 공지 확인')
+assert.equal(plainTags('2*3*4 *미완성'),'2*3*4 *미완성')
+assert.equal(plainTags(backslash+'*예시'+backslash+'*'),'*예시*')
+assert.equal(plainTags(backtick+'*코드*'+backtick),backtick+'*코드*'+backtick)
+assert.equal(plainTags('***리터럴***'),'***리터럴***')
 el('clear').onclick()
 el('kind').value='dm';el('kind').onchange()
 assert(el('copy').disabled)

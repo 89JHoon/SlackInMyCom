@@ -502,11 +502,40 @@ function displayTag(raw,id,group,label){
  const short=full.replace(/\s*[(（\[].*$/u,'').replace(/\s+[A-Za-z]+[-_ ]?\d+기$/,'').trim()||full
  return {text:'@'+short,title:full+(id?' · '+id:'')}
 }
+function inlineParts(text){
+ const pattern=/\\\*|\x60{3}[\s\S]*?\x60{3}|\x60[^\x60\n]*\x60|(?<![\p{L}\p{N}\\*])(\*{1,2})(?![\s*])((?:\\.|[^*\\\n])+?)(?<!\s)\1(?!\*)/gu
+ const parts=[]
+ let pos=0
+ for(const match of text.matchAll(pattern)){
+  if(match.index>pos)parts.push(['text',text.slice(pos,match.index)])
+  if(match[1])parts.push(['strong',match[2].replace(/\\\*/g,'*')])
+  else if(match[0].startsWith('\\'))parts.push(['text','*'])
+  else parts.push(['literal',match[0]])
+  pos=match.index+match[0].length
+ }
+ if(pos<text.length)parts.push(['text',text.slice(pos)])
+ return parts
+}
 function plainTags(text){
- return text.replace(mentionPattern,(...args)=>displayTag(...args).text)
+ return inlineParts(text).map(([kind,part])=>
+  kind==='literal'?part:part.replace(mentionPattern,(...args)=>displayTag(...args).text)
+ ).join('')
 }
 function renderBody(box,text,q){
  box.className='message'
+ const parts=inlineParts(text)
+ if(parts.length===1&&parts[0][0]==='text'){
+  renderMentions(box,parts[0][1],q)
+  return
+ }
+ for(const [kind,part] of parts){
+  const fragment=node(kind==='strong'?'strong':'span','')
+  if(kind==='literal'){fragment.textContent=part;highlight(fragment,q)}
+  else renderMentions(fragment,part,q)
+  box.append(fragment)
+ }
+}
+function renderMentions(box,text,q){
  if(!text.match(mentionPattern)){box.textContent=text;highlight(box,q);return}
  mentionPattern.lastIndex=0
  let pos=0
