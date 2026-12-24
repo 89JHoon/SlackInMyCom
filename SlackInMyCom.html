@@ -119,6 +119,8 @@ nav .direct[aria-pressed=true]{background:#f1e8fa;color:#30183e}
 #allConversations button:hover,#allConversations button[aria-pressed=true]{background:#52416c}
 .conversation-group{--group-accent:#dbc5ff;--group-surface:#ffffff08;border:1px solid #ffffff1a;border-radius:12px;background:var(--group-surface)}
 #dmSection{--group-accent:#b9ecdf;--group-surface:#aacfd00b}
+#groupDMSection{--group-accent:#ffd7a8;--group-surface:#f9bd7910}
+nav .group-direct b{font-size:11px}
 .conversation-group[hidden],.conversation-group [hidden]{display:none}
 nav .group-toggle{gap:8px;border-radius:11px;padding:9px 11px;color:var(--group-accent);font-size:13px;font-weight:750}
 nav .group-toggle:hover{background:#ffffff12}
@@ -144,6 +146,10 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 <div id="dmSection" class="conversation-group">
 <button id="dmGroup" class="group-toggle" aria-controls="dmBody" aria-expanded="true">개인 DM <span id="dmCount"></span></button>
 <div id="dmBody" class="group-body"><input id="peopleFilter" type="search" placeholder="이름 또는 초성 (예: ㅅㅈ)" aria-label="DM 상대 찾기"><div id="dmList"></div></div>
+</div>
+<div id="groupDMSection" class="conversation-group" hidden>
+<button id="groupDMGroup" class="group-toggle" aria-controls="groupDMList" aria-expanded="true">단체 DM <span id="groupDMCount"></span></button>
+<div id="groupDMList" class="group-body"></div>
 </div>
 </nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
 <main><div id="tools"><div id="heading"><h1 id="title">전체 대화</h1><div id="count"></div><button id="latest" hidden>최신 ↓</button><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
@@ -195,7 +201,11 @@ function channelDates(){
  return latest
 }
 let latestByName=new Map()
-const conversationLabel=name=>name.startsWith('DM · ')?name:'# '+cleanName(name)
+const groupDMPrefix='단체 DM · '
+const isGroupDM=name=>name.startsWith(groupDMPrefix)
+const isPrivateConversation=name=>name.startsWith('DM · ')||isGroupDM(name)
+const conversationName=name=>name.slice(isGroupDM(name)?groupDMPrefix.length:5)
+const conversationLabel=name=>isPrivateConversation(name)?name:'# '+cleanName(name)
 const isDM=()=>el('kind').value==='dm'
 const targetName=()=>isDM()?el('sourceName').value.trim().replace(/^@/,'').trim():cleanName(el('sourceName').value)
 const targetKey=()=>isDM()?'DM · '+targetName():targetName()
@@ -207,11 +217,12 @@ function restrictImport(value){
 }
 function setupCollector(active=''){
  latestByName=channelDates()
+ if(isGroupDM(active))active=''
  const dm=active.startsWith('DM · ')
  el('kind').value=dm?'dm':'channel'
  el('sourceLabel').textContent=dm?'상대방 이름 또는 Slack 멤버 ID':'채널 이름'
  el('sourceName').placeholder=dm?'예: 김수진 또는 U로 시작하는 ID':'예: 개발'
- el('known').replaceChildren(...[...latestByName.keys()].filter(n=>n.startsWith('DM · ')===dm).sort().map(n=>new Option(dm?n.slice(5):n,dm?n.slice(5):n)))
+ el('known').replaceChildren(...[...latestByName.keys()].filter(n=>!isGroupDM(n)&&n.startsWith('DM · ')===dm).sort().map(n=>new Option(dm?n.slice(5):n,dm?n.slice(5):n)))
  el('sourceName').value=dm?active.slice(5):cleanName(active)
  el('toDay').value=kstDay()
  sourceChanged()
@@ -436,7 +447,7 @@ function personMatches(name,term){
   .replace(/\s/g,'').includes(query)
 }
 const collapsed=new Set()
-for(const id of ['channelGroup','dmGroup']){
+for(const id of ['channelGroup','dmGroup','groupDMGroup']){
  action(id,()=>{
   if(collapsed.has(id))collapsed.delete(id);else collapsed.add(id)
   sidebar()
@@ -453,33 +464,39 @@ function sidebar(){
  const nav=el('channels'),top=nav.scrollTop
  const latest=new Map()
  for(const m of data.values()){
-  if(m.channel.startsWith('DM · ')&&(!latest.has(m.channel)||m.sent>latest.get(m.channel).sent))latest.set(m.channel,m)
+  if(isPrivateConversation(m.channel)&&(!latest.has(m.channel)||m.sent>latest.get(m.channel).sent))latest.set(m.channel,m)
  }
  const channels=[...counts.keys()].filter(c=>c&&!latest.has(c))
+ const byActivity=(a,b)=>latest.get(b).sent.localeCompare(latest.get(a).sent)
+ const directRooms=[...latest.keys()].filter(name=>!isGroupDM(name)).sort(byActivity)
+ const groupRooms=[...latest.keys()].filter(isGroupDM).sort(byActivity)
  el('channelCount').textContent=String(channels.length)
- el('dmCount').textContent=String(latest.size)
+ el('dmCount').textContent=String(directRooms.length)
+ el('groupDMCount').textContent=String(groupRooms.length)
  el('channelSection').hidden=!channels.length
- el('dmSection').hidden=!latest.size
- for(const [id,body] of [['channelGroup','channelList'],['dmGroup','dmBody']]){
+ el('dmSection').hidden=!directRooms.length
+ el('groupDMSection').hidden=!groupRooms.length
+ for(const [id,body] of [['channelGroup','channelList'],['dmGroup','dmBody'],['groupDMGroup','groupDMList']]){
   const closed=collapsed.has(id)
   el(id).setAttribute('aria-expanded',String(!closed))
   el(body).hidden=closed
  }
- el('peopleFilter').hidden=!latest.size||collapsed.has('dmGroup')
- if(!latest.size)el('peopleFilter').value=''
+ el('peopleFilter').hidden=!directRooms.length||collapsed.has('dmGroup')
+ if(!directRooms.length)el('peopleFilter').value=''
  document.body?.classList.toggle('hasDM',!!latest.size)
  const term=el('peopleFilter').value.trim().toLowerCase().normalize('NFC')
- const rooms=[...latest.keys()].filter(c=>personMatches(c.slice(5),term)).sort((a,b)=>latest.get(b).sent.localeCompare(latest.get(a).sent))
- for(const id of ['allConversations','channelList','dmList'])el(id).replaceChildren()
- for(const name of ['',...(collapsed.has('channelGroup')?[]:channels),...(collapsed.has('dmGroup')?[]:rooms)]){
+ const rooms=directRooms.filter(c=>personMatches(conversationName(c),term))
+ for(const id of ['allConversations','channelList','dmList','groupDMList'])el(id).replaceChildren()
+ for(const name of ['',...(collapsed.has('channelGroup')?[]:channels),...(collapsed.has('dmGroup')?[]:rooms),...(collapsed.has('groupDMGroup')?[]:groupRooms)]){
   const last=latest.get(name)
+  const group=isGroupDM(name)
   const btn=node('button',last?'':name?conversationLabel(name):'전체 대화')
   if(last){
-   const short=shortPerson(name)
-   btn.className='direct';btn.title=name.slice(5)
-   const avatar=node('b',short.slice(-2))
-   avatar.style.background=personColor(name)
-   const info=node('div',name.slice(5))
+   const label=conversationName(name)
+   btn.className=group?'direct group-direct':'direct';btn.title=label
+   const avatar=node('b',group?'DM':shortPerson(name).slice(-2))
+   avatar.style.background=group?'#f4d4b7':personColor(name)
+   const info=node('div',label)
    info.append(node('small',plainTags(partsOf(last.body).text).trim().slice(0,90)||'첨부파일 또는 반응'))
    btn.append(avatar,info,node('time',last.sent.slice(5,10).replace('-','/')))
   }else btn.append(node('span',String(counts.get(name))))
@@ -492,7 +509,7 @@ function sidebar(){
    el('channel').value=name;el('channel').oninput()
    nav.querySelector('[aria-pressed=true]')?.focus({preventScroll:true})
   }
-  el(last?'dmList':name?'channelList':'allConversations').append(btn)
+  el(group?'groupDMList':last?'dmList':name?'channelList':'allConversations').append(btn)
  }
  if(term&&!rooms.length&&!collapsed.has('dmGroup'))el('dmList').append(node('small','일치하는 상대가 없습니다.'))
  nav.scrollTop=top
@@ -721,9 +738,9 @@ function render(){
  for(const url of previewUrls)URL.revokeObjectURL(url)
  previewUrls.clear()
  const channel=el('channel').value
- const direct=channel.startsWith('DM · ')
+ const direct=isPrivateConversation(channel)
  el('list').classList?.toggle('directView',direct)
- el('title').textContent=mode==='imageFailures'?'이미지 수집 실패':direct?channel.slice(5):({dashboard:'대시보드',all:'대화',stars:'즐겨찾기',files:'첨부파일'})[mode]+(channel?' · # '+channel:'')
+ el('title').textContent=mode==='imageFailures'?'이미지 수집 실패':direct?conversationName(channel):({dashboard:'대시보드',all:'대화',stars:'즐겨찾기',files:'첨부파일'})[mode]+(channel?' · # '+channel:'')
  sidebar()
  const [q,s,e]=['q','start','end'].map(id=>el(id).value.trim().toLowerCase())
  const author=el('author').value
@@ -778,7 +795,7 @@ function render(){
   avatar.setAttribute('aria-hidden','true')
   avatar.style.background=['#e7dafa','#ccefe7','#ffe2ce','#d9e7ff'][m.author.codePointAt(0)%4]
   if(direct){
-   avatar.style.background=personColor(m.author==='나'?'나':channel)
+   avatar.style.background=personColor(isGroupDM(channel)||m.author==='나'?m.author:channel)
   }
   card.append(avatar,content)
   function add(tag,text){let n=node(tag,text);content.append(n);return n}
