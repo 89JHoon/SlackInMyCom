@@ -115,3 +115,31 @@ DM · 이름 형식의 대화가 있으면 채널과 함께 표시하고 DM은 �
 ### v2 개발 및 수집 자동화
 
 이전 공통 코드의 기준점은 GitHub의 `v1-baseline` 브랜치입니다. 현재는 GPT 요청과 증분 JSON 가져오기로 수집 범위를 사람이 확인합니다. 자동화를 추가할 때는 승인된 채널과 DM 범위를 별도 설정으로 두고, 대화별 수집 완료 지점을 보관 데이터와 함께 기록하도록 검토했습니다. 같은 원문 링크는 기존 중복 처리 규칙을 적용하고, 일부 구간을 가져오지 못하면 완료 지점을 유지해 재시도할 수 있어야 합니다. 개인 계정의 인증 정보는 OS 자격 증명 저장소에 두고, 이미지 수집은 원본 열람 권한과 보관 허용 범위가 확인되는 별도 작업으로 다룹니다. 이번 변경에서 예약 수집이나 Slack 자동 로그인을 활성화하지 않았습니다.
+
+## Slack 계정 연동과 이어서 받기
+
+이 연결 모드에서는 회사 워크스페이스의 각 사용자가 자기 Slack 계정으로 OAuth 승인을 합니다. Slack 메시지와 첨부파일은 앱을 실행한 PC에서 Slack으로 직접 요청해 같은 PC의 브라우저 보관함에 저장합니다. 외부 수집 서버가 필요하지 않습니다.
+
+### 워크스페이스 최초 설정
+
+1. Slack 앱 관리에서 팀 내부용 앱을 만들고, 필요한 경우 워크스페이스 관리자 승인을 받습니다. OAuth & Permissions에서 PKCE를 활성화합니다. PKCE 설정은 Slack 지원 없이 되돌릴 수 없으므로 연동 전용 앱을 사용하세요.
+2. 리디렉션 주소로 `http://localhost:8765/slack/callback`을 등록합니다. Bot Token Scopes는 비워 두고 User Token Scopes에 `channels:read`, `channels:history`, `groups:read`, `groups:history`, `im:read`, `im:history`, `mpim:read`, `mpim:history`, `users:read`, `files:read`를 등록합니다.
+3. 동료에게 `SlackInMyCom.html`, `slack_connect.py`, `START.txt`와 앱의 공개 Client ID를 전달합니다. Client Secret이나 개인 토큰은 필요하지 않습니다.
+
+### 각 사용자 실행
+
+Python이 설치된 PC에서 두 프로그램 파일이 들어 있는 폴더를 열고 실행합니다. macOS에서는 `python3`을 사용하세요.
+
+~~~sh
+python slack_connect.py --client-id YOUR_PUBLIC_CLIENT_ID
+~~~
+
+브라우저가 열리면 **파일 · 보관함 → Slack 계정 연결**에서 본인 계정으로 승인합니다. 이어서 **대화**에서 채널, 개인 DM 또는 단체 DM을 선택한 뒤 날짜를 확인하고 **이어서 받기**를 누릅니다. 가져오기가 끝나면 프로그램이 메시지와 확보한 파일 사본을 저장합니다. 같은 URL의 기존 본문과 파일 사본을 유지합니다.
+
+프로그램을 다시 열 때 Slack 연결도 유지하려면 같은 Python에 `python -m pip install keyring`으로 키링을 설치하세요. Windows 자격 증명 관리자 또는 macOS 키체인을 사용합니다. 키링을 사용할 수 없으면 실행 중에만 연결이 유지됩니다. 연결 해제는 이 PC의 저장 인증을 지웁니다.
+
+로컬 주소로 실행한 Chrome 보관함과 HTML 파일을 직접 열 때의 보관함은 저장 주소가 다릅니다. 기존 데이터는 기존 화면에서 SIMC를 백업하고, 연결 모드에서 복원하세요. 연결 모드는 매번 같은 Chrome 프로필에서 사용하세요.
+
+가져오기는 버튼을 눌렀을 때만 진행됩니다. 선택한 기간의 스레드와 최근 보관된 스레드 최대 100개를 확인합니다. 그보다 오래된 보관 밖의 원글에 달린 답글을 가져오려면 시작일을 원글 날짜까지 넓히세요. 접근할 수 없는 링크나 외부 서비스 파일, 64 MiB를 넘는 파일은 첨부 정보만 저장됩니다. 한 번에 내려받는 첨부 총량은 256 MiB이며, 일시적으로 실패한 파일은 기간을 유지해 다시 요청할 수 있습니다. Slack의 요청 한도와 워크스페이스 정책이 적용됩니다.
+
+참고 문서 [Slack PKCE](https://docs.slack.dev/authentication/using-pkce/) · [Slack 파일 다운로드](https://docs.slack.dev/messaging/working-with-files/)

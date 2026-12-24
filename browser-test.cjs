@@ -295,5 +295,36 @@ assert.equal(el('dmList').children.length,1)
 el('groupDMGroup').onclick()
 el('groupDMList').children[0].onclick()
 assert.equal(el('title').textContent,'가상 운영 모임')
+data=new Map([...data.values()].map(row=>[row.url,row]))
+const collectUrl='https://workspace.slack.com/archives/C123/p1798068900000000'
+const collectFile={id:'F123',name:'가상 이미지.png',url:'https://files.slack.com/files-pri/T1-F123/image.png'}
+const syncMessage={...m,url:collectUrl,channel:'단체 DM · 가상 회의',sent:'2026-12-24T08:35:00+09:00',files:[collectFile]}
+const originalFetch=globalThis.fetch
+let fileDownloads=0
+globalThis.fetch=async(path,request)=>{
+ assert.equal(request.headers['X-SIMC-Request'],'local')
+ if(path==='/slack/status')return Response.json({connected:true,persistent:false})
+ if(path==='/slack/catalog')return Response.json({host:'workspace.slack.com',team:'가상 팀',displayName:'가상 사용자',account:'U123',rooms:[{id:'C123',label:syncMessage.channel}]})
+ if(path==='/slack/sync'){
+  assert.equal(JSON.parse(request.body).channel,'C123')
+  return Response.json({messages:[syncMessage]})
+ }
+ assert.equal(path,'/slack/file/F123');fileDownloads++
+ return new Response(Uint8Array.of(8,9),{headers:{'Content-Type':'image/png'}})
+}
+try{
+ await startSlackSync()
+ el('slackRoom').value='C123';await el('slackRoom').onchange()
+ el('slackFrom').value=el('slackTo').value='2026-12-24';el('slackFrom').oninput()
+ await el('slackResume').onclick()
+ const synced=data.get(collectUrl)
+ assert(synced)
+ assert.deepEqual(new Uint8Array(await disk.get(fileKey(synced,synced.files[0])).arrayBuffer()),Uint8Array.of(8,9))
+ assert.equal(archiveDisk.get('SlackInMyCom.sync/workspace.slack.com/U123/C123'),'2026-12-24')
+ const total=data.size
+ await el('slackResume').onclick()
+ assert.equal(data.size,total)
+ assert.equal(fileDownloads,1)
+}finally{globalThis.fetch=originalFetch}
 console.log('PASS')
 })()`)

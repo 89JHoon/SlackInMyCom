@@ -1,5 +1,5 @@
 <!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
 <title>SlackInMyCom · 메시지 보관함</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#252036;font:15px/1.65 system-ui,sans-serif}header{background:#332342;color:white;padding:22px 5%;font-size:21px;font-weight:750}main{max-width:1000px;margin:auto;padding:20px}h1{font-size:26px;margin:0 0 8px}p{margin:6px 0 16px;color:#56576d}section,article{background:white;border:1px solid #e2e3ea;border-radius:14px;padding:20px;margin:12px 0}button,input,select{font:inherit;border:1px solid #ccd0da;padding:9px 13px;background:white;border-radius:8px;color:inherit;min-width:0}button{cursor:pointer;font-weight:650}button:hover{background:#eef4f5}button:disabled{opacity:.48;cursor:default}#pick{background:#006958;color:white;border-color:#006958}.row{display:flex;flex-wrap:wrap;gap:9px;align-items:center}#q{flex:1;min-width:180px}small,#status{color:#146759}#status{margin-top:12px}article div{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}a{color:#006958}textarea{width:100%;height:130px}label{font-size:13px}#count{margin:14px 0;font-weight:bold}select{max-width:240px}
@@ -136,6 +136,10 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 @media(max-width:760px){#channels{display:none}.directView .star{position:static;opacity:1!important}}
 .fileitem img.enlarged{width:auto;max-width:none;max-height:none}
 .fileitem{overflow:auto}
+#slackConnect{margin:12px 0;padding:14px;border-radius:12px;background:#e9f4f0}
+#slackConnect strong{color:#215047}
+#slackState{margin:8px 0;color:#215047}
+#slackConnect .row{margin-top:8px}
 </style>
 <aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="dashboard">대시보드</button><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button><button id="imageFailures">이미지 수집 실패</button></div><h2>내 대화</h2><nav id="channels" aria-label="대화 목록">
 <div id="allConversations"></div>
@@ -158,11 +162,22 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 <div id="drawer"><section><h2>필요한 대화를 내 컴퓨터에서 찾아보세요</h2>
 <p>처음이라면 샘플로 연습해 보세요. 이전 기록에 이어서 받으려면 아래 보관함을 먼저 열고 채널을 선택하세요.</p>
 <div class="row"><button id="sample">샘플로 연습</button><button id="save" disabled>합친 파일 저장</button><button id="clear">화면 비우기</button></div>
+<div id="slackConnect" hidden>
+<strong>Slack에서 가져오기</strong>
+<div class="row"><button id="slackLogin">Slack 계정 연결</button><button id="slackLogout" hidden>연결 해제</button><button id="slackRefresh" hidden>대화 새로고침</button></div>
+<p id="slackState" role="status">Slack 연결 상태 확인 중</p>
+<div id="slackControls" hidden>
+<div class="row"><label>대화 <select id="slackRoom"></select></label>
+<label>시작일 <input id="slackFrom" type="date"></label><label>종료일 <input id="slackTo" type="date"></label>
+<button id="slackResume" disabled>이어서 받기</button></div>
+<small>한국 시간 기준입니다. 선택한 대화의 새 메시지와 Slack 첨부를 이 브라우저에 보관합니다.</small>
+</div>
+</div>
 <div id="collector"><strong>1　GPT에 요청할 대화 선택</strong>
 <small>필요한 대화 하나씩 요청하세요. 목록에는 이 보관함에서 이미 열어 본 대화만 표시됩니다.</small>
 <div class="row"><label>대화 종류<select id="kind"><option value="channel">채널</option><option value="dm">1:1 DM</option></select></label><label><span id="sourceLabel">채널 이름</span><input id="sourceName" list="known" placeholder="예: 개발" maxlength="100" autocomplete="off"></label><datalist id="known"></datalist>
 <label>시작일<input id="fromDay" type="date"></label><label>종료일<input id="toDay" type="date"></label>
-<button id="resume">이어서 받기</button></div>
+<button id="resume">기간 다시 계산</button></div>
 <small id="rangeHint" role="status"></small>
 <div class="row"><button id="copy">요청문 복사</button><button id="preview">요청문 보기</button></div>
 <textarea id="promptText" readonly hidden aria-label="GPT 요청문"></textarea>
@@ -988,11 +1003,11 @@ function combine(existing,incoming){
  }
  return merged
 }
-async function transfer(task){
+async function transfer(task,onError){
  const main=document.querySelector('main'),aside=document.querySelector('aside')
  main.inert=aside.inert=true
  say('메시지와 파일을 확인하고 있습니다…')
- try{await task()}catch{say('처리하지 못했습니다. 백업 손상 여부와 브라우저 저장 공간을 확인하세요.')}
+ try{await task()}catch(error){say(onError?onError(error):'처리하지 못했습니다. 백업 손상 여부와 브라우저 저장 공간을 확인하세요.')}
  finally{main.inert=aside.inert=false}
 }
 action('bundle',()=>transfer(async()=>{
@@ -1106,7 +1121,7 @@ async function savedArchive(){
  const legacy=stored===undefined?localStorage.getItem(storageKey):null
  return {database,stored,legacy,raw:stored===undefined?legacy:stored}
 }
-async function storeArchive(previous,raw,copies=[]){
+async function storeArchive(previous,raw,copies=[],checkpoint){
  if(previous.database!==fileDB)throw Error('Storage changed')
  if(!fileDB){
   if(localStorage.getItem(storageKey)!==previous.legacy)throw Error('Archive changed')
@@ -1123,6 +1138,7 @@ async function storeArchive(previous,raw,copies=[]){
      tx.abort();return
     }
     archive.put(raw,storageKey)
+    if(checkpoint)archive.put(checkpoint.day,checkpoint.key)
     const store=tx.objectStore('copies')
     for(const [key,copy] of copies)store.add(copy,key)
    }catch{tx.abort()}
@@ -1172,4 +1188,175 @@ action('forget',async()=>{
 })
 reset()
 const ready=initFiles()
+
+function startSlackSync(){
+ const slackPanel=el('slackConnect'), state=el('slackState'), select=el('slackRoom')
+ const from=el('slackFrom'),to=el('slackTo'),resume=el('slackResume')
+ let catalog=null,busy=false
+ slackPanel.hidden=false
+
+ function slackProblem(error){
+  const code=error.message||''
+  if(code.startsWith('ratelimited')){
+   const seconds=code.split(':')[1]
+   return 'Slack 요청 한도에 도달했습니다. '+(seconds?seconds+'초 후':'잠시 후')+' 다시 시도하세요.'
+  }
+  if(['invalid_auth','token_revoked','account_inactive','not_connected','reconnect_required','invalid_refresh_token'].includes(code))
+   return 'Slack 연결을 다시 승인하세요.'
+  if(code==='missing_scope')return 'Slack 앱 읽기 권한을 확인하고 다시 연결하세요.'
+  if(code==='network')return 'Slack에 연결할 수 없습니다. 네트워크를 확인하고 다시 시도하세요.'
+  if(code==='authorization_denied')return 'Slack 계정 연결이 승인되지 않았습니다.'
+  if(['invalid_state','missing_code','bad_redirect_uri'].includes(code))return 'Slack 연결이 만료되었거나 리디렉션 주소가 다릅니다. 다시 연결하세요.'
+  return 'Slack 가져오기를 끝내지 못했습니다. 연결, 대화 접근 권한과 브라우저 저장 공간을 확인하세요.'
+ }
+ async function call(path,payload){
+  const headers={'X-SIMC-Request':'local'}
+  if(payload!==undefined)headers['Content-Type']='application/json'
+  const response=await fetch('/slack/'+path,{method:payload===undefined?'GET':'POST',headers,
+   body:payload===undefined?undefined:JSON.stringify(payload),cache:'no-store'})
+  if(!response.ok){
+   const reason=await response.json().catch(()=>({}))
+   throw Error(reason.error||'local_request_failed')
+  }
+  return path.startsWith('file/')?response.blob():response.json()
+ }
+ function controls(){
+  resume.disabled=busy||!fileDB||!select.value||!from.value||!to.value||from.value>to.value
+  for(const id of ['slackLogin','slackLogout','slackRefresh','slackRoom'])el(id).disabled=busy
+ }
+ function checkpointKey(cid){
+  return ['SlackInMyCom.sync',catalog.host,catalog.account,cid].join('/')
+ }
+ function slackRef(raw,cid){
+  try{
+   const parsed=new URL(raw)
+   if(parsed.protocol!=='https:'||![catalog.host,'app.slack.com'].includes(parsed.host))return ''
+   const found=parsed.pathname.match(/^\/archives\/([A-Z0-9]+)\/p(\d{7,})$/)
+   return found&&found[1]===cid?found[2]:''
+  }catch{return ''}
+ }
+ async function selectRange(){
+  const cid=select.value
+  if(!cid||!catalog)return controls()
+  const previous=await savedArchive()
+  const rows=previous.raw?JSON.parse(previous.raw):[]
+  const dates=rows.filter(row=>slackRef(row.url,cid)).map(row=>row.sent.slice(0,10))
+  const last=dates.sort().at(-1)
+  const checkpoint=fileDB?await storeOp('readonly',store=>store.get(checkpointKey(cid)),['archive']):null
+  if(select.value!==cid)return
+  to.value=kstDay()
+  from.value=(previous.raw&&checkpoint)||last||kstDay(Date.now()-6*86400000)
+  controls()
+ }
+ async function refreshSlack(){
+  busy=true;controls()
+  try{
+   const info=await call('status')
+   el('slackLogin').textContent=info.connected?'Slack 다시 연결':'Slack 계정 연결'
+   el('slackLogout').hidden=el('slackRefresh').hidden=!info.connected
+   el('slackControls').hidden=true
+   if(!info.connected){state.textContent=info.error?slackProblem(Error(info.error)):'Slack 계정을 연결하세요.';return}
+   state.textContent='Slack 대화 목록을 읽고 있습니다…'
+   const preferred=select.value
+   catalog=await call('catalog',{})
+   select.replaceChildren(new Option('채널 또는 DM 선택',''),...catalog.rooms
+    .sort((a,b)=>a.label.localeCompare(b.label,'ko')).map(room=>new Option(room.label,room.id)))
+   if(catalog.rooms.some(room=>room.id===preferred))select.value=preferred
+   el('slackControls').hidden=false
+   state.textContent=catalog.team+' · '+catalog.displayName+' 연결됨 · 대화 '+catalog.rooms.length+'개'+
+    (info.persistent?'':' · 프로그램을 닫으면 다시 연결해야 합니다.')+
+    (info.error?' · '+slackProblem(Error(info.error)):'')
+   await selectRange()
+  }catch(error){state.textContent=slackProblem(error)}
+  finally{busy=false;controls()}
+ }
+ async function syncSlack(){
+  if(resume.disabled||!catalog)return
+  const cid=select.value,start=from.value,end=to.value
+  busy=true;controls()
+  await transfer(async()=>{
+   const previous=await savedArchive()
+   const saved=new Map()
+   if(previous.raw)merge(saved,JSON.parse(previous.raw))
+   const base=demo?saved:combine(saved,data)
+   const aliases=new Map(),threads=new Set()
+   const chronological=[...base.values()].sort((a,b)=>b.sent.localeCompare(a.sent))
+   for(const row of chronological){
+    const match=slackRef(row.url,cid)
+    if(match)aliases.set(match,row.url)
+    const parent=row.parentUrl&&slackRef(row.parentUrl,cid)
+    if(parent&&threads.size<100)threads.add(parent.slice(0,-6)+'.'+parent.slice(-6))
+   }
+   const {messages}=await call('sync',{channel:cid,from:start,to:end,threads:[...threads]})
+   const incoming=new Map(),downloadQueue=new Map()
+   const keys=new Set(await storeOp('readonly',store=>store.getAllKeys()))
+   const importedAt=new Date().toISOString()
+   for(const item of messages){
+    const url=aliases.get(slackRef(item.url,cid))||item.url
+    const parentUrl=item.parentUrl&&(aliases.get(slackRef(item.parentUrl,cid))||item.parentUrl)
+    const previousRow=base.get(url)
+    const files=item.files.map(file=>{
+     // Manual imports may already have the same attachment without a Slack link.
+     const same=previousRow?.files.filter(old=>old.name===file.name)||[]
+     return {...file,url:same.length===1&&!same[0].url&&item.files.filter(f=>f.name===file.name).length===1?'':file.url}
+    })
+    merge(incoming,[{...item,files,url,parentUrl,importedAt}])
+    const row=incoming.get(url)
+    for(const [index,file] of row.files.entries()){
+     const key=fileKey(row,file)
+     if(!keys.has(key))downloadQueue.set(key,{id:files[index].id,name:file.name,day:row.sent.slice(0,10)})
+    }
+   }
+   const merged=combine(base,incoming)
+   const fresh=[],failed=[]
+   const memo=new Map()
+   const maxBytes=256*1024*1024
+   let bytes=0,processed=0
+   for(const [key,entry] of downloadQueue){
+    try{
+     if(bytes>=maxBytes)throw Error('batch_limit')
+     if(!memo.has(entry.id)){
+      if(memo.size>=8)memo.delete(memo.keys().next().value)
+      memo.set(entry.id,await call('file/'+encodeURIComponent(entry.id)))
+     }
+     const blob=memo.get(entry.id)
+     if(bytes+blob.size>maxBytes)throw Error('batch_limit')
+     fresh.push([key,new File([blob],entry.name,{type:blob.type})]);bytes+=blob.size
+    }catch(error){failed.push({day:entry.day,reason:error.message})}
+    processed++
+    if(processed%10===0)say('Slack 첨부 확인 중 · '+processed+' / '+downloadQueue.size+'개')
+   }
+   const retryDay=failed.filter(f=>!['external_file','file_too_large','file_not_found','file_unavailable'].includes(f.reason))
+    .map(f=>f.day).sort()[0]
+   await storeArchive(previous,merged.size?JSON.stringify([...merged.values()]):null,fresh,
+    {key:checkpointKey(cid),day:retryDay||end})
+   const added=merged.size-base.size
+   for(const [key] of fresh)localCopies.set(key,true)
+   data=merged;demo=false
+   queueBackup();usage();reset();await checkStorage()
+   const text='Slack 가져오기 완료 · 새 메시지 '+added+'건 · 첨부 사본 '+fresh.length+'개'+
+    (failed.length?' · 사본 미저장 '+failed.length+'개':'')
+   state.textContent=text;say(text)
+   await selectRange()
+  },error=>{const msg=slackProblem(error);state.textContent=msg;return msg})
+  busy=false;controls()
+ }
+ action('slackLogin',async()=>{
+  try{
+   const {url}=await call('authorize',{})
+   location.assign(url)
+  }catch(error){state.textContent=slackProblem(error)}
+ })
+ action('slackLogout',async()=>{
+  try{await call('disconnect',{});catalog=null;select.replaceChildren();await refreshSlack()}
+  catch(error){state.textContent=slackProblem(error)}
+ })
+ action('slackRefresh',refreshSlack)
+ action('slackResume',syncSlack)
+ select.onchange=()=>selectRange().catch(error=>{state.textContent=slackProblem(error)})
+ from.oninput=to.oninput=controls
+ return ready.then(refreshSlack)
+}
+
+if(globalThis.simcSlackLocal)startSlackSync()
 </script></html>
