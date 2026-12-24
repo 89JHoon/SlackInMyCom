@@ -11,6 +11,7 @@ if (isolated.includes('SlackInMyCom.archive.v1') || isolated.includes('SlackInMy
 async function smoke() {
   window.confirm = () => true
   const result = document.createElement('h2')
+  result.style.cssText = 'position:fixed;bottom:0;right:0;z-index:1000;background:white;margin:0;padding:8px'
   document.body.prepend(result)
   const check = (v, step) => { if (!v) throw Error(step) }
   const upload = async (target, file) => {
@@ -42,7 +43,7 @@ async function smoke() {
       await imageFailure(key,'원본 수집 실패')
       el('imageFailures').onclick()
       check(el('list').textContent.includes('sample.png'), 'failed image filter')
-      const png=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aR18AAAAASUVORK5CYII='), c=>c.charCodeAt(0))
+      const png=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8DwnwEEQAwAG/ID/U0/Ov8AAAAASUVORK5CYII='), c=>c.charCodeAt(0))
       await editCopy(key,new File([png],'sample.png',{type:'image/png'}))
       check(!failedImages.has(key), 'failed image resolved')
       await el('keep').onclick()
@@ -80,7 +81,7 @@ async function smoke() {
     await el('forget').onclick()
     await upload('bundleInput', new File([blob], 'test.simc'))
     check(data.size === 1 && el('list').textContent.includes('저장 확인') && localCopies.has(key), 'SIMC restore')
-    result.textContent = 'PASS · 태그 위치와 글자 크기 / DM 선택 / 검색 / JSON / 새로고침 / SIMC 복원'
+    result.textContent = 'PASS · DM 검색 / 태그 / IndexedDB 새로고침 / 이미지 확대 / SIMC 복원'
   } catch (err) { result.textContent = 'FAIL · ' + err.message }
   finally {
     if (result.textContent) {
