@@ -1,6 +1,6 @@
 let showDirectoryPicker;const fs=require('fs'),assert=require('assert')
 const src=fs.readFileSync(require('path').join(__dirname,'SlackInMyCom.html'),'utf8').split('<script>')[1].split('</script>')[0]
-class Element{style={};setAttribute(){} scrollIntoView(){} value='';children=[];append(...nodes){this.children.push(...nodes)} add(){} replaceChildren(){this.children=[];this.value=''} querySelector(){return this} focus(){}}
+class Element{style={};setAttribute(){} scrollIntoView(){} value='';children=[];append(...nodes){this.children.push(...nodes)} add(){} replaceChildren(){this.children=[];this.value=''} querySelector(){return this} focus(){} select(){this.selected=true}}
 const all={},document={querySelector:()=>new Element(),getElementById:id=>all[id]??=new Element(),createElement:tag=>Object.assign(new Element(),{tag})},Option=class{}
 let saved=null; const confirm=()=>true,localStorage={getItem:()=>saved,setItem:(k,v)=>saved=v,removeItem:()=>saved=null};eval(src+`
 ;(async()=>{
@@ -146,11 +146,22 @@ el('sourceName').value='#test';el('sourceName').oninput()
 assert.equal(el('fromDay').value,'2026-01-02')
 assert(el('promptText').value.includes('#test'))
 el('toDay').value='2025-01-01';el('toDay').oninput()
-assert(el('copy').disabled)
-el('resume').onclick();assert.equal(el('toDay').value,kstDay())
-assert(!el('copy').disabled)
-el('sourceName').value='new';el('sourceName').oninput()
 assert(el('resume').disabled)
+assert(el('resume').disabled)
+el('toDay').value='2026-01-06';el('toDay').oninput()
+let copied=''
+Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{copied=text}}})
+await el('resume').onclick()
+assert(copied.includes('#test')&&copied.includes('2026-01-02')&&copied.includes('2026-01-06'))
+assert(copied.includes('원본 파일')&&copied.includes('.simc')&&copied.includes('parentUrl'))
+assert.equal(el('toDay').value,'2026-01-06')
+Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('denied')}}})
+await el('resume').onclick()
+assert(!el('promptText').hidden&&el('promptText').selected)
+delete navigator.clipboard
+el('sourceName').value='new';el('sourceName').oninput()
+el('toDay').value=kstDay();el('toDay').oninput()
+assert(!el('resume').disabled)
 assert.equal(el('fromDay').value,kstDay(Date.now()-6*86400000))
 el('only').onclick();assert(!only)
 const newer={...m,url:m.url+'C',body:'추가'}
@@ -224,7 +235,7 @@ assert.equal(plainTags(backtick+'*코드*'+backtick),backtick+'*코드*'+backtic
 assert.equal(plainTags('***리터럴***'),'***리터럴***')
 el('clear').onclick()
 el('kind').value='dm';el('kind').onchange()
-assert(el('copy').disabled)
+assert(el('resume').disabled)
 el('sourceName').value='김 예시';el('sourceName').oninput()
 assert(only && el('promptText').value.includes('DM · 김 예시'))
 assert(el('promptText').value.includes('그룹 DM'))
@@ -234,7 +245,7 @@ assert.equal(data.size,1);assert(el('status').textContent.includes('다른 대�
 setupCollector('DM · 김 예시')
 assert.equal(el('kind').value,'dm');assert.equal(el('fromDay').value,m.sent)
 el('kind').value='channel';el('kind').onchange()
-assert(!only && el('copy').disabled && !el('sourceName').value)
+assert(!only && el('resume').disabled && !el('sourceName').value)
 assert.equal(conversationLabel('DM · 예시'),'DM · 예시')
 assert.equal(conversationLabel('개발'),'# 개발')
 el('clear').onclick()
@@ -295,6 +306,14 @@ assert.equal(el('dmList').children.length,1)
 el('groupDMGroup').onclick()
 el('groupDMList').children[0].onclick()
 assert.equal(el('title').textContent,'가상 운영 모임')
+setupCollector('단체 DM · 가상 운영 모임')
+assert.equal(el('kind').value,'group')
+assert.equal(el('sourceName').value,'가상 운영 모임')
+assert(only&&el('promptText').value.includes('단체 DM · 가상 운영 모임'))
+data.set('https://test.slack.com/archives/G123/p1798068000000000',{...m,url:'https://test.slack.com/archives/G123/p1798068000000000?thread_ts=123',channel:'단체 DM · 가상 운영 모임'})
+setupCollector('단체 DM · 가상 운영 모임')
+assert(el('promptText').value.includes('https://test.slack.com/archives/G123/p1798068000000000'))
+assert(!el('promptText').value.includes('thread_ts=123'))
 data=new Map([...data.values()].map(row=>[row.url,row]))
 const collectUrl='https://workspace.slack.com/archives/C123/p1798068900000000'
 const collectFile={id:'F123',name:'가상 이미지.png',url:'https://files.slack.com/files-pri/T1-F123/image.png'}
