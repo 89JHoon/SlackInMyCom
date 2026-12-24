@@ -4,6 +4,7 @@ class Element{style={};setAttribute(){} scrollIntoView(){} value='';children=[];
 const all={},document={querySelector:()=>new Element(),getElementById:id=>all[id]??=new Element(),createElement:()=>new Element()},Option=class{}
 let saved=null; const confirm=()=>true,localStorage={getItem:()=>saved,setItem:(k,v)=>saved=v,removeItem:()=>saved=null};eval(src+`
 ;(async()=>{
+await ready
 el('sample').onclick();assert.equal(data.size,4)
 el('channel').value='개발';el('q').value='발표';render();assert(el('count').textContent.includes('1건 /'))
 const m={url:'https://example.org/1',author:'A',sent:'2026-12-21',channel:'test',body:'hello'}
@@ -12,7 +13,7 @@ const input=el('file');el('policy').value='update'
 input.files=[file([m]),file([{...m,body:'new'}])];await input.onchange()
 assert.equal(data.size,1);assert.equal(data.get(m.url).body,'new')
 input.files=[file([m,{}])];await input.onchange();assert.equal(data.get(m.url).body,'new')
-el('keep').onclick();assert(saved);el('clear').onclick();assert.equal(data.size,0);el('restore').onclick();assert.equal(data.size,1);el('forget').onclick();assert.equal(saved,null);el('clear').onclick();el('sample').onclick()
+await el('keep').onclick();assert(saved);el('clear').onclick();assert.equal(data.size,0);await el('restore').onclick();assert.equal(data.size,1);await el('forget').onclick();assert.equal(saved,null);el('clear').onclick();el('sample').onclick()
 el('q').value='발표';el('channels').children[2].onclick()
 assert.equal(el('title').textContent,'대화 · # 개발')
 assert.equal(el('list').children.length,2)
@@ -48,19 +49,43 @@ input.files=[file([reply,parent])];await input.onchange()
 assert.equal(data.get(m.url).files[0].url,parent.files[0].url)
 assert.equal(fileLink('https://files.slack.com.evil.test/a'),'')
 assert.equal(fileLink('https://files.slack.com/a?token=test'),'')
-el('keep').onclick();el('clear').onclick();el('restore').onclick()
+await el('keep').onclick();el('clear').onclick();await el('restore').onclick()
 assert.equal(data.get(reply.url).parentUrl,m.url);assert(data.get(reply.url).starred)
 click('답글 1개 보기')
 el('q').value='답변';render();assert.equal(el('list').children.length,2)
 el('q').value='회의.pdf';render();assert.equal(el('list').children.length,2)
-const disk=new Map()
-fileDB={transaction(){
- const tx={objectStore:()=>({
-  getAllKeys:()=>({result:[...disk.keys()]}),add:(file,key)=>({result:disk.set(key,file)}),put:(file,key)=>({result:disk.set(key,file)}),
-  delete:key=>({result:disk.delete(key)}),
-  clear:()=>({result:disk.clear()})
- })}
- queueMicrotask(()=>tx.oncomplete())
+const disk=new Map(), archiveDisk=new Map(), failureDisk=new Map()
+let failCopyWrite=false
+fileDB={transaction(names){
+ const originals={archive:archiveDisk,copies:disk,imageFailures:failureDisk}
+ const staged=Object.fromEntries(names.map(name=>[name,new Map(originals[name])]))
+ let aborted=false
+ const tx={abort(){aborted=true},objectStore:name=>{
+  const store=staged[name]
+  return {
+   get(key){
+    const req={result:store.get(key)}
+    queueMicrotask(()=>req.onsuccess?.())
+    return req
+   },
+   getAllKeys:()=>({result:[...store.keys()]}),
+   add(file,key){
+    if(failCopyWrite||store.has(key))throw Error('Copy write failed')
+    return {result:store.set(key,file)}
+   },
+   put:(value,key)=>({result:store.set(key,value)}),
+   delete:key=>({result:store.delete(key)}),
+   clear:()=>({result:store.clear()})
+  }
+ }}
+ queueMicrotask(()=>queueMicrotask(()=>{
+  if(aborted)return tx.onabort()
+  for(const name of names){
+   originals[name].clear()
+   for(const [key,value] of staged[name])originals[name].set(key,value)
+  }
+  tx.oncomplete()
+ }))
  return tx
 }}
 const key=fileKey(parent,parent.files[0])
@@ -68,11 +93,14 @@ assert.notEqual(key,fileKey({...parent,url:'https://example.org/another'},parent
 await editCopy(key,{name:'회의.pdf'})
 assert(localCopies.has(key)&&disk.has(key))
 assert(findButton(el('list'),'사본 내려받기'))
-el('keep').onclick()
+await el('keep').onclick()
 assert(disk.has(key))
 await editCopy(key,null)
 assert(!disk.has(key)&&!localCopies.has(key))
+await imageFailure(key,'원본 수집 실패')
+assert.equal(failureDisk.get(key).reason,'원본 수집 실패')
 await editCopy(key,{name:'회의.pdf'})
+assert(!failureDisk.has(key)&&!failedImages.has(key))
 await el('purge').onclick()
 assert.equal(disk.size,0)
 assert.equal(localCopies.size,0)
@@ -94,23 +122,23 @@ const restoreBackup=async()=>{
  el('bundleInput').files=[bundle.blob]
  await el('bundleInput').onchange()
 }
-el('clear').onclick();saved=null
+el('clear').onclick();archiveDisk.clear();saved=null
 await restoreBackup()
 assert.equal(data.size,2);assert.equal(disk.size,1)
 const original=disk.get(key)
-data.get(parent.url).body='기존 내용';el('keep').onclick()
+data.get(parent.url).body='기존 내용';await el('keep').onclick()
 await restoreBackup()
 assert.equal(data.get(parent.url).body,'기존 내용')
 assert.strictEqual(disk.get(key),original)
-const prior=saved
+const prior=archiveDisk.get(storageKey)
 disk.clear()
-const fn=storeOp
-storeOp=(mode,run)=>mode==='readwrite'?Promise.reject(Error('quota')):fn(mode,run)
+failCopyWrite=true
 data.get(parent.url).body='저장 전'
 await restoreBackup()
-assert.equal(saved,prior)
+assert.equal(archiveDisk.get(storageKey),prior)
+assert.equal(disk.size,0)
 assert.equal(data.get(parent.url).body,'저장 전')
-storeOp=fn
+failCopyWrite=false
 el('clear').onclick();saved=null
 input.files=[file([{...m,sent:'2026-01-01T16:00:00Z',starred:true},{...m,url:m.url+'B',channel:'other',sent:'2026-02-02'}])]
 await input.onchange()
@@ -138,7 +166,7 @@ assert.equal(stats.rows.length,2)
 assert.equal(stats.rows[0].count,2)
 assert(stats.latest>0)
 assert.equal(summarize([m]).latest,0)
-el('keep').onclick();el('clear').onclick();el('restore').onclick()
+await el('keep').onclick();el('clear').onclick();await el('restore').onclick()
 assert.equal(summarize([...data.values()]).latest,stats.latest)
 const packed=await createBundle(data,async()=>null)
 assert.equal(summarize([...(await unpack(packed.blob)).archive.values()]).latest,stats.latest)
@@ -222,6 +250,13 @@ for(let i=0;i<3;i++)data.set(i,{...m,url:m.url+i,channel:i===2?'DM · 예시':'D
 reset()
 assert.equal(el('channels').children[1].title,'예시')
 el('peopleFilter').value='수진';el('peopleFilter').oninput()
+assert.equal(el('channels').children.length,2)
+el('peopleFilter').value='ㅅㅈ';el('peopleFilter').oninput()
+assert.equal(el('channels').children.length,2)
+assert.equal(el('channels').children[1].title,'수진')
+el('dmGroup').onclick()
+assert.equal(el('channels').children.length,1)
+el('dmGroup').onclick()
 assert.equal(el('channels').children.length,2)
 el('channels').children[1].onclick()
 assert.equal(el('title').textContent,'수진')

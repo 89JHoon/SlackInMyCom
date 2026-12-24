@@ -111,9 +111,12 @@ nav .direct[aria-pressed=true]{background:#f1e8fa;color:#30183e}
 .follow:hover>.avatar{opacity:1}
 .follow>.avatar+div>strong,.follow>.avatar+div>time{display:none}
 .directView .day{margin:20px auto 12px;color:#403644}
-@media(max-width:760px){#peopleFilter{display:none}.directView .star{position:static;opacity:1!important}}
+aside .conversation-groups{margin:0 0 8px}
+@media(max-width:760px){#peopleFilter,aside .conversation-groups{display:none}.directView .star{position:static;opacity:1!important}}
+.fileitem img.enlarged{width:auto;max-width:none;max-height:none}
+.fileitem{overflow:auto}
 </style>
-<aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="dashboard">대시보드</button><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button></div><h2>내 대화</h2><input id="peopleFilter" hidden type="search" placeholder="DM 상대 찾기" aria-label="DM 상대 찾기"><nav id="channels" aria-label="대화 목록"></nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
+<aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="dashboard">대시보드</button><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button><button id="imageFailures">이미지 수집 실패</button></div><h2>내 대화</h2><div class="row conversation-groups"><button id="channelGroup" aria-controls="channels">채널</button><button id="dmGroup" aria-controls="channels peopleFilter">개인 DM</button></div><input id="peopleFilter" hidden type="search" placeholder="이름 또는 초성 (예: ㅅㅈ)" aria-label="DM 상대 찾기"><nav id="channels" aria-label="대화 목록"></nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
 <main><div id="tools"><div id="heading"><h1 id="title">전체 대화</h1><div id="count"></div><button id="latest" hidden>최신 ↓</button><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
 <div id="matchNav" hidden><button id="prevHit" title="Enter">↑ 이전</button><button id="nextHit" title="Shift + Enter">↓ 다음</button><span id="hitNo" aria-live="polite"></span></div>
 </div>
@@ -237,7 +240,7 @@ function node(tag,txt,cls){
 }
 let mode='all'
 const expanded=new Set()
-for(const key of ['all','stars','files','dashboard'])action(key,()=>{
+for(const key of ['all','stars','files','dashboard','imageFailures'])action(key,()=>{
  mode=key;if(key!=='dashboard')el('channel').value='';if(data.size)panel(false);showRecent()
 })
 function fileLink(raw){
@@ -249,16 +252,18 @@ function fileLink(raw){
  return ''
 }
 const localCopies=new Map(), previewUrls=new Set()
+const failedImages=new Map()
+const isImage=name=>/\.(png|jpe?g|webp|gif)$/i.test(name)
 let fileDB=null
 function fileKey(m,f){
  return JSON.stringify([m.url,f.name,f.url||'',m.files.filter(x=>x.name===f.name&&x.url===f.url).indexOf(f)])
 }
-function storeOp(mode,run){
+function storeOp(mode,run,stores=['copies']){
  return new Promise((resolve,reject)=>{
-  const tx=fileDB.transaction('copies',mode)
+  const tx=fileDB.transaction(stores,mode)
   let req
-  try{req=run(tx.objectStore('copies'))}catch(err){tx.abort();reject(err);return}
-  tx.oncomplete=()=>resolve(req.result)
+  try{req=run(tx.objectStore(stores[0]),tx)}catch(err){tx.abort();reject(err);return}
+  tx.oncomplete=()=>resolve(req?.result)
   tx.onabort=()=>reject(tx.error)
  })
 }
@@ -269,23 +274,42 @@ function usage(){
 async function initFiles(){
  try{
   fileDB=await new Promise((resolve,reject)=>{
-   const req=indexedDB.open('SlackInMyCom.Files',1)
-   req.onupgradeneeded=()=>req.result.createObjectStore('copies')
+   const req=indexedDB.open('SlackInMyCom.Files',2)
+   req.onupgradeneeded=event=>{
+    if(event.oldVersion===0)req.result.createObjectStore('copies')
+    req.result.createObjectStore('archive')
+    req.result.createObjectStore('imageFailures')
+   }
    req.onsuccess=()=>resolve(req.result)
    req.onerror=()=>reject(req.error)
   })
   for(const key of await storeOp('readonly',s=>s.getAllKeys()))localCopies.set(key,true)
+  const failures=await storeOp('readonly',s=>s.getAll(),['imageFailures'])
+  for(const {key,reason} of failures)failedImages.set(key,reason)
   render()
  }catch{fileDB=null}
- usage()
+ usage();await checkStorage()
 }
 async function editCopy(key,file){
  try{
-  await storeOp('readwrite',s=>file?s.put(file,key):s.delete(key))
-  if(file)localCopies.set(key,true);else localCopies.delete(key)
+  await storeOp('readwrite',(s,tx)=>{
+   if(file)tx.objectStore('imageFailures').delete(key)
+   return file?s.put(file,key):s.delete(key)
+  },['copies','imageFailures'])
+  if(file){localCopies.set(key,true);failedImages.delete(key)}else localCopies.delete(key)
   usage();render();queueBackup()
   say(file?'사본을 보관했습니다. 다음에 찾으려면 메시지 목록도 따로 저장하세요.':'오프라인 사본을 삭제했습니다.')
- }catch{say('사본 변경 실패 · 저장 공간과 브라우저 권한을 확인하세요.')}
+ }catch{
+  if(file&&isImage(file.name))await imageFailure(key,'사본 저장 실패')
+  say('사본 변경 실패 · 저장 공간과 브라우저 권한을 확인하세요.')
+ }
+}
+async function imageFailure(key,reason){
+ try{
+  await storeOp('readwrite',s=>reason?s.put({key,reason},key):s.delete(key),['imageFailures'])
+  if(reason)failedImages.set(key,reason);else failedImages.delete(key)
+  render()
+ }catch{say('실패 표시를 저장할 수 없습니다.')}
 }
 action('purge',async()=>{
  if(!confirm('현재 화면에 없는 사본까지 이 브라우저의 모든 오프라인 사본을 삭제할까요? PC 원본은 유지됩니다.'))return
@@ -299,6 +323,12 @@ function offline(box,m,f){
  const key=fileKey(m,f)
  const bar=node('div','','offline');box.append(bar)
  function button(label,fn){const b=node('button',label);b.onclick=fn;bar.append(b)}
+ if(isImage(f.name)){
+  const failure=failedImages.get(key)
+  if(failure)bar.append(node('small',failure))
+  button(failure?'실패 표시 지우기':'수집 실패 표시',
+   ()=>imageFailure(key,failure?null:'원본 수집 실패'))
+ }
  if(!localCopies.has(key)){
   button('PC 파일 연결',()=>{
    const input=document.createElement('input');input.type='file'
@@ -321,7 +351,15 @@ function offline(box,m,f){
     if(!['image/png','image/jpeg','image/webp','image/gif'].includes(file.type))throw Error()
     const img=node('img','');img.alt=f.name
     img.src=URL.createObjectURL(file);previewUrls.add(img.src)
-    img.onerror=()=>say('이미지를 표시할 수 없습니다.')
+    img.onerror=async()=>{await imageFailure(key,'미리보기 실패');say('이미지를 표시할 수 없습니다.')}
+    const zoom=node('button','확대')
+    zoom.setAttribute('aria-pressed','false')
+    zoom.onclick=()=>{
+     const enlarged=img.classList.toggle('enlarged')
+     zoom.textContent=enlarged?'축소':'확대'
+     zoom.setAttribute('aria-pressed',String(enlarged))
+    }
+    bar.append(zoom)
     box.append(img)
    }else{
     const a=node('a','');a.download=file.name;a.href=URL.createObjectURL(file);a.click()
@@ -329,7 +367,20 @@ function offline(box,m,f){
    }
   }catch{say('사본을 읽을 수 없습니다. 페이지를 다시 열어 확인하세요.')}
  }
- if(/[.](png|jpe?g|webp|gif)$/i.test(f.name))button('이미지 보기',()=>{if(!box.querySelector('img'))read(true)})
+ if(isImage(f.name)){
+  button('이미지 보기',()=>{if(!box.querySelector('img'))return read(true)})
+  if(typeof showSaveFilePicker==='function')button('폴더에 이미지 저장',async()=>{
+   try{
+    const handle=await showSaveFilePicker({suggestedName:f.name.replace(/[\\/:*?"<>|]/g,'_')})
+    const file=await storeOp('readonly',s=>s.get(key))
+    if(!file)throw Error()
+    const writer=await handle.createWritable()
+    try{await writer.write(file);await writer.close()}
+    catch(error){try{await writer.abort()}catch{};throw error}
+    say('선택한 폴더에 이미지를 저장했습니다.')
+   }catch(error){if(error.name!=='AbortError')say('이미지를 저장할 수 없습니다.')}
+  })
+ }
  button('사본 내려받기',()=>read(false))
  button('사본 삭제',()=>{if(confirm('이 파일의 오프라인 사본을 삭제할까요?'))editCopy(key,null)})
 }
@@ -346,10 +397,28 @@ function personColor(name){
  return colors[Array.from(name).reduce((n,c)=>n+c.codePointAt(0),0)%colors.length]
 }
 el('peopleFilter').oninput=()=>{sidebar();el('channels').scrollTop=0}
+const initials='ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'
+function personMatches(name,term){
+ const lower=name.toLowerCase().normalize('NFC')
+ if(lower.includes(term))return true
+ const query=term.replace(/[ᄀ-ᄒ]/g,c=>initials[c.charCodeAt(0)-0x1100]).replace(/\s/g,'')
+ if(!query||![...query].every(c=>initials.includes(c)))return false
+ return lower.replace(/[가-힣]/g,c=>initials[Math.floor((c.charCodeAt(0)-0xac00)/588)])
+  .replace(/\s/g,'').includes(query)
+}
+const collapsed=new Set()
+for(const id of ['channelGroup','dmGroup']){
+ action(id,()=>{
+  if(collapsed.has(id))collapsed.delete(id);else collapsed.add(id)
+  sidebar()
+  if(id==='dmGroup'&&!el('peopleFilter').hidden)el('peopleFilter').focus()
+ })
+}
 function sidebar(){
  for(const key of ['all','stars','files','dashboard'])el(key).setAttribute('aria-pressed',String(mode===key))
  el('stars').textContent='★ 즐겨찾기  '+[...data.values()].filter(x=>x.starred).length
  el('files').textContent='첨부파일  '+[...data.values()].reduce((n,x)=>n+(x.files?.length||0),0)
+ el('imageFailures').setAttribute('aria-pressed',String(mode==='imageFailures'))
  const counts=new Map([['',data.size]])
  for(const m of data.values())counts.set(m.channel,(counts.get(m.channel)||0)+1)
  const nav=el('channels'),top=nav.scrollTop
@@ -357,13 +426,20 @@ function sidebar(){
  for(const m of data.values()){
   if(m.channel.startsWith('DM · ')&&(!latest.has(m.channel)||m.sent>latest.get(m.channel).sent))latest.set(m.channel,m)
  }
- el('peopleFilter').hidden=!latest.size
+ el('dmGroup').hidden=!latest.size
+ el('channelGroup').hidden=counts.size===latest.size+1
+ for(const id of ['channelGroup','dmGroup']){
+  el(id).setAttribute('aria-expanded',String(!collapsed.has(id)))
+  el(id).textContent=(collapsed.has(id)?'▸ ':'▾ ')+(id==='dmGroup'?'개인 DM':'채널')
+ }
+ el('peopleFilter').hidden=!latest.size||collapsed.has('dmGroup')
  if(!latest.size)el('peopleFilter').value=''
  document.body?.classList.toggle('hasDM',!!latest.size)
- const term=el('peopleFilter').value.trim().toLowerCase()
- const rooms=[...latest.keys()].filter(c=>c.toLowerCase().includes(term)).sort((a,b)=>latest.get(b).sent.localeCompare(latest.get(a).sent))
+ const term=el('peopleFilter').value.trim().toLowerCase().normalize('NFC')
+ const rooms=[...latest.keys()].filter(c=>personMatches(c.slice(5),term)).sort((a,b)=>latest.get(b).sent.localeCompare(latest.get(a).sent))
  nav.replaceChildren()
- for(const name of [...[...counts.keys()].filter(c=>!latest.has(c)),...rooms]){
+ const channels=[...counts.keys()].filter(c=>c&&!latest.has(c))
+ for(const name of ['',...(collapsed.has('channelGroup')?[]:channels),...(collapsed.has('dmGroup')?[]:rooms)]){
   const last=latest.get(name)
   const btn=node('button',last?'':name?conversationLabel(name):'전체 대화')
   if(last){
@@ -386,7 +462,7 @@ function sidebar(){
   }
   nav.append(btn)
  }
- if(term&&!rooms.length)nav.append(node('small','일치하는 상대가 없습니다.'))
+ if(term&&!rooms.length&&!collapsed.has('dmGroup'))nav.append(node('small','일치하는 상대가 없습니다.'))
  nav.scrollTop=top
 }
 
@@ -586,7 +662,7 @@ function render(){
  const channel=el('channel').value
  const direct=channel.startsWith('DM · ')
  el('list').classList?.toggle('directView',direct)
- el('title').textContent=direct?channel.slice(5):({dashboard:'대시보드',all:'대화',stars:'즐겨찾기',files:'첨부파일'})[mode]+(channel?' · # '+channel:'')
+ el('title').textContent=mode==='imageFailures'?'이미지 수집 실패':direct?channel.slice(5):({dashboard:'대시보드',all:'대화',stars:'즐겨찾기',files:'첨부파일'})[mode]+(channel?' · # '+channel:'')
  sidebar()
  const [q,s,e]=['q','start','end'].map(id=>el(id).value.trim().toLowerCase())
  const author=el('author').value
@@ -599,7 +675,7 @@ function render(){
    replies.get(parent.url).push(m)
   }
  }
- const hits=[...data.values()].filter(m=>(!author||m.author===author)&&(mode!=='stars'||m.starred)&&(mode!=='files'||m.files?.length)&&(!channel||m.channel===channel)&&(!s||m.sent.slice(0,10)>=s)&&(!e||m.sent.slice(0,10)<=e)&&(m.author+' '+m.body+' '+(q?plainTags(emojiText(m.body)):'')+' '+(m.files||[]).map(f=>f.name).join(' ')).toLowerCase().includes(q)).sort((a,b)=>a.sent.localeCompare(b.sent))
+ const hits=[...data.values()].filter(m=>(!author||m.author===author)&&(mode!=='stars'||m.starred)&&(mode!=='files'||m.files?.length)&&(mode!=='imageFailures'||m.files?.some(f=>failedImages.has(fileKey(m,f))))&&(!channel||m.channel===channel)&&(!s||m.sent.slice(0,10)>=s)&&(!e||m.sent.slice(0,10)<=e)&&(m.author+' '+m.body+' '+(q?plainTags(emojiText(m.body)):'')+' '+(m.files||[]).map(f=>f.name).join(' ')).toLowerCase().includes(q)).sort((a,b)=>a.sent.localeCompare(b.sent))
  el('count').textContent=(demo?'연습용 · ':'')+(s&&e&&s>e?'시작일과 종료일을 확인하세요':hits.length+'건 / 전체 '+data.size+'건')
  el('keep').disabled=demo||!data.size||!available
  el('save').disabled=demo||!data.size
@@ -662,11 +738,12 @@ function render(){
    add('div',parent&&parent.channel===m.channel?'↳ '+parent.author+'님의 글에 답글 · '+plainTags(partsOf(parent.body).text).slice(0,70):'↳ 원문이 보관되지 않은 답글').className='thread'
   }
   for(const f of m.files||[]){
+   if(mode==='imageFailures'&&!failedImages.has(fileKey(m,f)))continue
    const box=add('div','');box.className='fileitem'
    box.append(highlight(node('strong','▤  '+f.name),q))
    const link=fileLink(f.url)
    if(link){
-    const a=node('a','Slack에서 열기 ↗');a.href=link;a.target='_blank';a.rel='noopener noreferrer';box.append(a)
+    const a=node('a',isImage(f.name)?'Slack 이미지 원본 열기 ↗':'Slack에서 열기 ↗');a.href=link;a.target='_blank';a.rel='noopener noreferrer';box.append(a)
    }
    offline(box,m,f)
    const remove=node('button','목록에서 제외')
@@ -773,6 +850,16 @@ function references(messages){
  for(const m of messages.values())for(const f of m.files||[])refs.set(fileKey(m,f),f.name)
  return refs
 }
+async function snapshotBundle(messages){
+ const snapshot=structuredClone(messages)
+ const keys=[...references(snapshot).keys()]
+ if(keys.length&&!fileDB)throw Error('storage')
+ const copies=keys.length?await storeOp('readonly',store=>{
+  const requests=keys.map(key=>[key,store.get(key)])
+  return {get result(){return new Map(requests.map(([key,req])=>[key,req.result]))}}
+ }):new Map()
+ return createBundle(snapshot,key=>copies.get(key))
+}
 async function createBundle(messages,read){
  const refs=references(messages),parts=[],entries=[]
  for(const [key,name] of refs){
@@ -833,8 +920,9 @@ async function transfer(task){
 action('bundle',()=>transfer(async()=>{
  if(demo||!data.size)return say('먼저 실제 메시지 목록을 열어 주세요.')
  if(!fileDB&&references(data).size)return say('사본 저장소를 열 수 없습니다. 브라우저 권한을 확인하세요.')
- const {blob,count,total}=await createBundle(data,key=>storeOp('readonly',s=>s.get(key)))
- if(!confirm('현재 목록 전체 '+data.size+'건과 오프라인 사본 '+count+'개를 백업합니다. 파일 정보만 포함되는 항목은 '+(total-count)+'개입니다. 암호화되지 않은 파일을 저장할까요?'))return say('백업을 취소했습니다.')
+ const size=data.size
+ const {blob,count,total}=await snapshotBundle(data)
+ if(!confirm('현재 목록 전체 '+size+'건과 오프라인 사본 '+count+'개를 백업합니다. 파일 정보만 포함되는 항목은 '+(total-count)+'개입니다. 암호화되지 않은 파일을 저장할까요?'))return say('백업을 취소했습니다.')
  const a=node('a','')
  a.download='SlackInMyCom-'+new Date().toISOString().slice(0,10)+'.simc'
  a.href=URL.createObjectURL(blob);a.click()
@@ -848,31 +936,16 @@ el('bundleInput').onchange=async function(){
  await transfer(async()=>{
   const {archive,copies}=await unpack(file)
   if(copies.size&&!fileDB)return say('사본 저장소가 준비되지 않았습니다. 브라우저 권한을 확인하세요.')
-  const old=localStorage.getItem(storageKey)
+  const previous=await savedArchive()
   const saved=new Map()
-  if(old)merge(saved,JSON.parse(old))
+  if(previous.raw)merge(saved,JSON.parse(previous.raw))
   const base=demo?saved:combine(saved,data)
   const merged=combine(base,archive)
   const keys=new Set(copies.size?await storeOp('readonly',s=>s.getAllKeys()):[])
   const fresh=[...copies].filter(([key])=>!keys.has(key))
   const delta=merged.size-base.size
   if(!confirm('백업에 메시지 '+archive.size+'건과 사본 '+copies.size+'개가 있습니다.\n새 메시지 '+delta+'건과 새 사본 '+fresh.length+'개를 추가하고 현재 목록과 합쳐 총 '+merged.size+'건을 이 브라우저에 평문으로 저장합니다.\n중복 시 기존 본문과 파일을 유지하고 즐겨찾기는 합칩니다. 복원할까요?'))return say('복원을 취소했습니다.')
-  if(localStorage.getItem(storageKey)!==old)return say('다른 탭에서 보관함이 변경됐습니다. 다시 시도하세요.')
-  const next=JSON.stringify([...merged.values()])
-  localStorage.setItem(storageKey,next)
-  try{
-   if(fresh.length)await storeOp('readwrite',s=>{
-    let req
-    for(const [key,copy] of fresh)req=s.add(copy,key)
-    return req
-   })
-  }catch(error){
-   if(localStorage.getItem(storageKey)===next){
-    if(old===null)localStorage.removeItem(storageKey)
-    else localStorage.setItem(storageKey,old)
-   }
-   throw error
-  }
+  await storeArchive(previous,JSON.stringify([...merged.values()]),fresh)
   for(const key of copies.keys())localCopies.set(key,true)
   data=merged;demo=false;queueBackup();usage();reset();checkStorage();panel(false)
   say('복원 완료 · 전체 메시지 '+data.size+'건 · 새 오프라인 사본 '+fresh.length+'개')
@@ -904,9 +977,8 @@ async function runBackup(){
  running=true;pending=false;autoStatus('백업 만드는 중…')
  let stream,notice=''
  try{
-  const snapshot=structuredClone(data)
-  if(references(snapshot).size&&!fileDB)throw Error('storage')
-  const {blob,count}=await createBundle(snapshot,key=>storeOp('readonly',s=>s.get(key)))
+  const size=data.size
+  const {blob,count}=await snapshotBundle(data)
   if(version!==revision)return
   const name='SlackInMyCom-auto-'+new Date().toISOString().replace(/[:.]/g,'-')+'-'+crypto.randomUUID()+'.simc'
   const handle=await target.getFileHandle(name,{create:true})
@@ -918,7 +990,7 @@ async function runBackup(){
   stream=null
   if(target!==folder)return
   lastSuccess=new Date().toLocaleString('ko-KR')
-  notice='저장 완료 · 메시지 '+snapshot.size+'건 · 사본 '+count+'개'
+  notice='저장 완료 · 메시지 '+size+'건 · 사본 '+count+'개'
  }catch(err){
   if(stream)try{await stream.abort()}catch{}
   if(version===revision){
@@ -950,10 +1022,39 @@ if(typeof window!=='undefined')window.addEventListener('beforeunload',event=>{
 
 const storageKey='SlackInMyCom.archive.v1'
 let available=false
-function checkStorage(){
+async function savedArchive(){
+ const database=fileDB
+ const stored=database?await storeOp('readonly',s=>s.get(storageKey),['archive']):undefined
+ const legacy=stored===undefined?localStorage.getItem(storageKey):null
+ return {database,stored,legacy,raw:stored===undefined?legacy:stored}
+}
+async function storeArchive(previous,raw,copies=[]){
+ if(previous.database!==fileDB)throw Error('Storage changed')
+ if(!fileDB){
+  if(localStorage.getItem(storageKey)!==previous.legacy)throw Error('Archive changed')
+  if(raw===null)localStorage.removeItem(storageKey)
+  else localStorage.setItem(storageKey,raw)
+  return
+ }
+ await storeOp('readwrite',(archive,tx)=>{
+  const current=archive.get(storageKey)
+  current.onsuccess=()=>{
+   try{
+    if(current.result!==previous.stored||
+       (current.result===undefined&&localStorage.getItem(storageKey)!==previous.legacy)){
+     tx.abort();return
+    }
+    archive.put(raw,storageKey)
+    const store=tx.objectStore('copies')
+    for(const [key,copy] of copies)store.add(copy,key)
+   }catch{tx.abort()}
+  }
+ },['archive','copies'])
+}
+async function checkStorage(){
  let raw=null
  try{
-  raw=localStorage.getItem(storageKey)
+  raw=(await savedArchive()).raw
   available=true
   el('stored').textContent=raw?'저장된 목록 있음':'비어 있음'
  }catch{
@@ -963,32 +1064,34 @@ function checkStorage(){
  el('forget').disabled=el('restore').disabled=!raw
  el('keep').disabled=!available||demo||!data.size
 }
-action('keep',()=>{
+action('keep',async()=>{
  if(!data.size||demo)return
  try{
-  const old=localStorage.getItem(storageKey)
-  if(!confirm('필터와 관계없이 전체 '+data.size+'건을 이 브라우저에 암호화 없이 저장합니다. '+(old?'기존 보관함을 교체할까요?':'저장할까요?')))return
-  localStorage.setItem(storageKey,JSON.stringify([...data.values()]))
-  checkStorage()
-  say('전체 '+data.size+'건을 보관했습니다. 다음에는 같은 브라우저에서 이 파일을 열고 보관함 열기를 누르세요.')
+  const messages=[...data.values()],raw=JSON.stringify(messages)
+  const previous=await savedArchive()
+  if(!confirm('필터와 관계없이 전체 '+messages.length+'건을 이 브라우저에 암호화 없이 저장합니다. '+(previous.raw?'기존 보관함을 교체할까요?':'저장할까요?')))return
+  await storeArchive(previous,raw)
+  await checkStorage()
+  say('전체 '+messages.length+'건을 보관했습니다. 다음에는 같은 브라우저에서 이 파일을 열고 보관함 열기를 누르세요.')
  }catch{say('저장 공간이나 브라우저 권한을 확인하세요. 합친 파일 저장으로 백업할 수 있습니다.')}
 })
-action('restore',()=>{
+action('restore',async()=>{
  try{
   const saved=new Map()
-  merge(saved,JSON.parse(localStorage.getItem(storageKey)))
+  merge(saved,JSON.parse((await savedArchive()).raw))
   if(data.size&&!demo&&!confirm('현재 화면을 저장된 목록으로 바꿀까요? 저장하지 않은 변경 사항은 사라집니다.'))return
   if(folder)stopAuto();data=saved;demo=false;reset();panel(false);say('보관함을 열었습니다. 목록을 변경한 뒤에는 전체 목록 보관을 다시 눌러 주세요.')
  }catch{checkStorage();say('저장된 목록을 읽지 못했습니다. 원본 파일을 열어 주세요.')}
 })
-action('forget',()=>{
+action('forget',async()=>{
  if(!confirm('메시지 보관함을 삭제할까요? 오프라인 사본은 별도입니다. 화면의 목록과 원본 파일도 유지됩니다.'))return
  try{
-  if(folder)stopAuto();localStorage.removeItem(storageKey);checkStorage()
+  await storeArchive(await savedArchive(),null)
+  if(folder)stopAuto()
+  await checkStorage()
   say('메시지 보관함을 삭제했습니다. 사본 전체 삭제와 화면 비우기는 별도입니다.')
  }catch{say('삭제하지 못했습니다. 브라우저 권한을 확인하세요.')}
 })
-checkStorage()
 reset()
-initFiles()
+const ready=initFiles()
 </script></html>

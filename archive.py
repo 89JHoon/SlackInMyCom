@@ -1,12 +1,35 @@
 import subprocess
 import json, sqlite3, sys, re, webbrowser
+import os
 from datetime import date
 from pathlib import Path
 
 core_test = "--test-core" in sys.argv
 test = core_test or "--test" in sys.argv
 demo = "--demo" in sys.argv
-db = sqlite3.connect(":memory:" if test or demo else Path.home()/".slackinmycom.sqlite")
+
+
+def database_path(home, platform, local_app_data=None):
+    legacy = home / ".slackinmycom.sqlite"
+    if legacy.is_file():
+        return legacy
+    if platform == "win32":
+        base = Path(local_app_data) if local_app_data else home / "AppData" / "Local"
+        if not base.is_absolute():
+            base = home / "AppData" / "Local"
+    elif platform == "darwin":
+        base = home / "Library" / "Application Support"
+    else:
+        base = home / ".local" / "share"
+    return base / "SlackInMyCom" / "archive.sqlite"
+
+
+if test or demo:
+    db = sqlite3.connect(":memory:")
+else:
+    path = database_path(Path.home(), sys.platform, os.environ.get("LOCALAPPDATA"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path)
 db.execute("CREATE TABLE IF NOT EXISTS archive(url TEXT PRIMARY KEY, channel TEXT, author TEXT, sent TEXT, body TEXT)")
 def ingest(raw):
     items = json.loads(raw)
