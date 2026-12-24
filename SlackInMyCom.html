@@ -27,7 +27,10 @@ section{background:#f8f7fc;border:0;margin:14px 0}section h2{font-size:18px;marg
 article{border:none;border-radius:7px;margin:0;padding:11px 8px;display:grid;grid-template-columns:40px minmax(0,1fr);gap:13px}
 article:hover{background:#f8f8fc}
 article div{margin:0;white-space:normal}
-article .avatar{border-radius:12px;height:40px;display:grid;place-items:center;font-weight:bold;color:#34234d}
+article .avatar{border-radius:12px;height:40px;display:grid;place-items:center;color:#34234d}
+article .avatar::before,article .avatar::after{content:"";grid-area:1/1;background:currentColor}
+article .avatar::before{width:8px;height:8px;border-radius:50%;transform:translateY(-5px)}
+article .avatar::after{width:16px;height:7px;border-radius:8px 8px 3px 3px;transform:translateY(5px)}
 article .message{white-space:pre-wrap;line-height:1.7}
 article time,article small,article a{font-size:12px;margin-left:10px}
 article time{color:#737080}
@@ -715,10 +718,10 @@ function render(){
   const card=node('article',''),content=node('div','')
   if(hitCount&&m===hits[hitCount-1-hitOffset])card.className='currentHit'
   if(card.dataset)card.dataset.url=m.url
-  const avatar=node('div',Array.from(m.author)[0],'avatar')
+  const avatar=node('div','','avatar')
+  avatar.setAttribute('aria-hidden','true')
   avatar.style.background=['#e7dafa','#ccefe7','#ffe2ce','#d9e7ff'][m.author.codePointAt(0)%4]
   if(direct){
-   avatar.textContent=shortPerson(m.author).slice(-2)
    avatar.style.background=personColor(m.author==='나'?'나':channel)
   }
   card.append(avatar,content)
