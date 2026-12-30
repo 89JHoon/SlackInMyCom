@@ -143,3 +143,37 @@ class ViewerTest(unittest.TestCase):
             for key in keys[:2]:
                 rows = db.execute("SELECT content FROM chunks WHERE file_key=? ORDER BY seq", (key,))
                 self.assertEqual(b"".join(r[0] for r in rows), content)
+
+    def test_gpt_batch(self):
+        import hashlib
+        self.start()
+        old = json.loads(self.request("/snapshot"))["messages"][0]
+        name = "업무.pdf"
+        item = dict(old, url="https://demo.slack.com/archives/C123/p42", files=[dict(name=name)] * 2)
+        def batch(rows, parts, status=200, bad=False):
+            files = [dict(key=json.dumps([item["url"], name, "", i], ensure_ascii=False, separators=(",", ":")),
+                          name=name, size=len(blob), digest=hashlib.sha256(blob).hexdigest())
+                     for i, blob in enumerate(parts)]
+            if bad:
+                files[-1]["digest"] = "bad"
+            body = json.dumps(dict(messages=rows, files=files)).encode() + b"\n" + b"".join(parts)
+            headers = {"X-SIMC-Viewer": self.server.token, "Content-Type": "application/octet-stream",
+                       "Origin": "http://" + self.server.address}
+            with closing(HTTPConnection(self.server.address, timeout=5)) as client:
+                client.request("POST", "/gpt-import", body, headers)
+                response = client.getresponse()
+                self.assertEqual(response.status, status)
+                if status == 200:
+                    return json.loads(response.read())["stored"]
+        batch([item], [b"one", b"two"], 400, bad=True)
+        snapshot = json.loads(self.request("/snapshot"))
+        self.assertEqual((len(snapshot["messages"]), len(snapshot["files"])), (2, 1))
+        self.assertEqual(batch([item], [b"one"]), 1)
+        self.assertEqual(batch([], [b"one", b"two"]), 1)
+        self.assertEqual(batch([item], [b"one", b"two"]), 0)
+        batch([], [b"new"], 400)
+        self.assertEqual(self.request("/copy/1"), b"one")
+        self.assertEqual(self.request("/copy/2"), b"two")
+        backup = self.path.with_suffix(".gpt.simc")
+        backup.write_bytes(self.request("/backup"))
+        self.assertEqual(run("verify", backup, self.path), (3, 3, 0))

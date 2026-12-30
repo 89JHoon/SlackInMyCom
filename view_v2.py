@@ -24,23 +24,28 @@ class Viewer(Handler):
                 and secrets.compare_digest(token, self.server.token))
 
     def do_POST(self):
-        if self.path not in ("/messages", "/favorite", "/attach"):
+        if self.path not in ("/messages", "/favorite", "/attach", "/gpt-import"):
             return self.reply(405)
         if not self.authorized() or self.headers.get("Origin") != "http://" + self.server.address:
             return self.reply(403)
-        upload = self.path == "/attach"
+        upload = self.path in ("/attach", "/gpt-import")
         if self.headers.get_content_type() != ("application/octet-stream" if upload else "application/json"):
             return self.reply(415)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= (65 if upload else 32) * 1024**2:
+            limit = {"/attach": 65, "/gpt-import": 96}.get(self.path, 32)
+            if not 0 < size <= limit * 1024**2:
                 return self.reply(413)
             raw = self.rfile.read(size)
             check(len(raw) == size)
             if upload:
                 info, content = raw.split(b"\n", 1)
-                check(len(info) <= 1024**2)
-                result = attach(self.server.db, json.loads(info), content)
+                if self.path == "/gpt-import":
+                    check(len(info) <= 32 * 1024**2 and len(content) <= 64 * 1024**2)
+                    result = import_gpt(self.server.db, json.loads(info), content)
+                else:
+                    check(len(info) <= 1024**2)
+                    result = attach(self.server.db, json.loads(info), content)
             else:
                 result = save(self.server.db, self.path, json.loads(raw.decode("utf-8-sig")))
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError):
@@ -124,6 +129,28 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
+def insert_messages(db, messages, payload):
+    added = 0
+    for m in payload:
+        check(isinstance(m, dict) and all(isinstance(m[k], str) and m[k].strip()
+              for k in ("url", "channel", "sent", "author", "body")))
+        url, parent = m["url"], m.get("parentUrl", "")
+        check(url.startswith("https://") and url == url.strip())
+        check(isinstance(parent, str) and parent != url and (not parent or parent.startswith("https://")))
+        check(isinstance(m.get("starred", False), bool))
+        check(isinstance(m.get("files", []), list))
+        for f in m.get("files", []):
+            check(isinstance(f["name"], str) and f["name"].strip()
+                  and isinstance(f.get("url") or "", str))
+        row = db.execute("INSERT INTO messages VALUES (?,?,?,?,?,?) ON CONFLICT(url) DO NOTHING",
+                         (url, m["channel"], m["sent"], m["author"], m["body"], encode(m)))
+        if row.rowcount:
+            messages.append(m)
+            added += 1
+    result = {"added": added, "skipped": len(payload) - added}
+    return result
+
+
 def save(db, route, payload):
     # Keep the SIMC manifest and searchable rows in the same SQLite commit.
     with db:
@@ -140,25 +167,8 @@ def save(db, route, payload):
             result = {"starred": starred}
         else:
             check(route == "/messages" and isinstance(payload, list) and payload)
-            added = 0
-            for m in payload:
-                check(isinstance(m, dict) and all(isinstance(m[k], str) and m[k].strip()
-                      for k in ("url", "channel", "sent", "author", "body")))
-                url, parent = m["url"], m.get("parentUrl", "")
-                check(url.startswith("https://") and url == url.strip())
-                check(isinstance(parent, str) and parent != url and (not parent or parent.startswith("https://")))
-                check(isinstance(m.get("starred", False), bool))
-                check(isinstance(m.get("files", []), list))
-                for f in m.get("files", []):
-                    check(isinstance(f["name"], str) and f["name"].strip()
-                          and isinstance(f.get("url") or "", str))
-                row = db.execute("INSERT INTO messages VALUES (?,?,?,?,?,?) ON CONFLICT(url) DO NOTHING",
-                                 (url, m["channel"], m["sent"], m["author"], m["body"], encode(m)))
-                if row.rowcount:
-                    messages.append(m)
-                    added += 1
-            result = {"added": added, "skipped": len(payload) - added}
-            if not added:
+            result = insert_messages(db, messages, payload)
+            if not result["added"]:
                 return result
         update_manifest(db, source)
         return result
@@ -171,7 +181,41 @@ def update_manifest(db, source):
     db.execute("UPDATE source SET header=?, metadata=?", (header, meta))
 
 
+def import_gpt(db, meta, content):
+    """Commit verified copies and message rows together, including late copies."""
+    rows, files = meta["messages"], meta["files"]
+    check(isinstance(rows, list) and isinstance(files, list) and files)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        source = read_source(db)
+        result = insert_messages(db, source["messages"], rows)
+        offset = stored = 0
+        seen = set()
+        for info in files:
+            size = info["size"]
+            check(type(size) is int and 0 < size <= len(content) - offset)
+            check(info["key"] not in seen)
+            seen.add(info["key"])
+            state = insert_copy(db, source, info, content[offset:offset + size])["state"]
+            check(state != "conflict")
+            stored += state != "existing"
+            offset += size
+        check(offset == len(content))
+        update_manifest(db, source)
+        return dict(result, stored=stored)
+
+
 def attach(db, info, content):
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        source = read_source(db)
+        result = insert_copy(db, source, info, content)
+        if result["state"] in ("stored", "shared"):
+            update_manifest(db, source)
+        return result
+
+
+def insert_copy(db, source, info, content):
     key, name = info["key"], info["name"]
     url, expected, link, index = json.loads(key)
     check(isinstance(name, str) and isinstance(expected, str) and type(index) is int)
@@ -189,44 +233,40 @@ def attach(db, info, content):
         mime = "image/webp"
     if re.search(r"\.(png|jpe?g|gif|webp)$", name, re.I):
         check(mime.startswith("image/"))
-    with db:
-        db.execute("BEGIN IMMEDIATE")
-        source = read_source(db)
-        message = next((m for m in source["messages"] if m["url"] == url), None)
-        check(message and 0 <= index < sum(f["name"] == expected and (f.get("url") or "") == link
-                                         for f in message.get("files", [])))
-        entries = source["entries"]
-        previous = next((e for e in entries if e["key"] == key), None)
-        original = key
-        state = "stored"
-        if previous:
-            if previous["hashes"] != hashes or previous["size"] != len(content):
-                return {"state": "conflict"}
-            try:
-                for _ in verified_parts(db, previous):
-                    pass
-                return {"state": "existing"}
-            except ValueError:
-                original = storage_key(db, key)
-                db.execute("DELETE FROM chunks WHERE file_key=?", (original,))
-                state = "repaired"
-        else:
-            same = next((e for e in entries if e["hashes"] == hashes and e["size"] == len(content)), None)
-            if same:
-                for _ in verified_parts(db, same):
-                    pass
-                original = storage_key(db, same["key"])
-                db.execute("CREATE TABLE IF NOT EXISTS copy_refs(file_key TEXT PRIMARY KEY, original TEXT)")
-                db.execute("INSERT INTO copy_refs VALUES (?,?)", (key, original))
-                state = "shared"
-            entries.append(dict(key=key, size=len(content), type=mime, hashes=hashes))
-            update_manifest(db, source)
-        if state != "shared":
-            db.executemany("INSERT INTO chunks(file_key,content) VALUES (?,?)",
-                           ((original, content[i:i+BLOCK]) for i in range(0, len(content), BLOCK)))
-        for _ in verified_parts(db, previous or entries[-1]):
-            pass
-        return {"state": state}
+    message = next((m for m in source["messages"] if m["url"] == url), None)
+    check(message and 0 <= index < sum(f["name"] == expected and (f.get("url") or "") == link
+                                     for f in message.get("files", [])))
+    entries = source["entries"]
+    previous = next((e for e in entries if e["key"] == key), None)
+    original = key
+    state = "stored"
+    if previous:
+        if previous["hashes"] != hashes or previous["size"] != len(content):
+            return {"state": "conflict"}
+        try:
+            for _ in verified_parts(db, previous):
+                pass
+            return {"state": "existing"}
+        except ValueError:
+            original = storage_key(db, key)
+            db.execute("DELETE FROM chunks WHERE file_key=?", (original,))
+            state = "repaired"
+    else:
+        same = next((e for e in entries if e["hashes"] == hashes and e["size"] == len(content)), None)
+        if same:
+            for _ in verified_parts(db, same):
+                pass
+            original = storage_key(db, same["key"])
+            db.execute("CREATE TABLE IF NOT EXISTS copy_refs(file_key TEXT PRIMARY KEY, original TEXT)")
+            db.execute("INSERT INTO copy_refs VALUES (?,?)", (key, original))
+            state = "shared"
+        entries.append(dict(key=key, size=len(content), type=mime, hashes=hashes))
+    if state != "shared":
+        db.executemany("INSERT INTO chunks(file_key,content) VALUES (?,?)",
+                       ((original, content[i:i+BLOCK]) for i in range(0, len(content), BLOCK)))
+    for _ in verified_parts(db, previous or entries[-1]):
+        pass
+    return {"state": state}
 
 
 def viewer(db):
