@@ -6,7 +6,9 @@ const {gptPrompt,gptPreview}=new Function([
  functions('const kstDay=', 'function channelDates'),
  functions('const groupDMPrefix=', 'const selectedKind='),
  functions('function slackIdentity(', 'function updateRequest('),
- functions('function fileLink(', 'const localCopies='),
+ functions('function fileLink(', 'function storeOp('),
+ 'const viewingV2=false',
+ functions('async function digest(', 'function references('),
  functions('function merge(', "el('file').onchange"),
  'return {gptPrompt,gptPreview}'
 ].join('\n'))()

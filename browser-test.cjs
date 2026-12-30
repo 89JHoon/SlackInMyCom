@@ -429,5 +429,52 @@ try{
  assert.equal(data.size,total)
  assert.equal(fileDownloads,1)
 }finally{globalThis.fetch=originalFetch}
+// Simulate a result arriving before the second original.
+disk.clear();archiveDisk.clear();failureDisk.clear();localCopies.clear()
+data.clear();saved=JSON.stringify([first]);demo=false;reset()
+const batchFolder=new Map()
+showDirectoryPicker=async()=>({name:'batch',async getFileHandle(name){
+ if(!batchFolder.has(name))throw new DOMException('missing','NotFoundError')
+ return {getFile:async()=>batchFolder.get(name)}
+}})
+await el('gptStart').onclick()
+await el('inboxPick').onclick()
+const importing=gptState
+const batchTicket=importing.ticket
+const binName='SlackInMyCom-'+batchTicket.id+'-1.bin'
+const originalA=new File(['first'],'동명.pdf'),originalB=new File(['second'],binName)
+const specA={name:originalA.name,sha256:await digest(originalA),size:originalA.size,dataBase64:btoa('first')}
+const specB={name:originalA.name,sha256:await digest(originalB),size:originalB.size,downloadName:binName}
+const resultMessage={...nextMsg,files:[specA,specB]}
+const resultPacket={complete:true,requestId:batchTicket.id,messages:[resultMessage]}
+batchFolder.set(batchTicket.name,new File([JSON.stringify(resultPacket)],batchTicket.name))
+await startInbox()
+const currentJob=importing.job
+await scanInbox(importing,currentJob)
+assert(el('gptResult').textContent.includes('대기'))
+assert.equal(disk.size,0)
+batchFolder.set(binName,originalB)
+failCopyWrite=true
+await scanInbox(importing,currentJob)
+assert.equal(disk.size,0)
+assert(!archiveDisk.has(storageKey))
+assert(!data.has(nextMsg.url))
+failCopyWrite=false
+await startInbox()
+await scanInbox(importing,importing.job)
+assert(!dialog.open)
+assert.equal(disk.size,2)
+assert(!archiveDisk.get(storageKey).includes('dataBase64'))
+const linked=data.get(nextMsg.url)
+assert.deepEqual(await Promise.all(linked.files.map(f=>disk.get(fileKey(linked,f)).text())),['first','second'])
+await editCopy(fileKey(linked,linked.files[1]),null)
+await el('gptStart').onclick()
+el('gptFile').files=[batchFolder.get(batchTicket.name),originalB]
+await el('gptFile').onchange()
+assert.equal(gptState.preview.rows.length,0)
+assert.equal(gptState.preview.plan.parts.size,1)
+await el('gptApply').onclick()
+assert.equal(disk.size,2)
+assert.equal(data.size,2)
 console.log('PASS')
 })()`)
