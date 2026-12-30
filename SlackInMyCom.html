@@ -141,6 +141,19 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 #slackState{margin:8px 0;color:#215047}
 .copy-request{background:#006958;color:white;border-color:#006958}.copy-request:hover{background:#00574a}
 #slackConnect .row{margin-top:8px}
+#gptBox{width:min(540px,94vw);max-height:90dvh;padding:24px;border:0;border-radius:16px;color:#252036;box-shadow:0 24px 70px #23163244}
+#gptBox::backdrop{background:#21182c88}
+#gptBox h2{margin:0;font-size:21px;color:#332342}
+#gptBox .row{margin:9px 0}
+#gptBox label{flex:1;min-width:135px}
+#gptBox input,#gptBox select{width:100%;max-width:none;display:block;margin-top:3px}
+#gptBox input[hidden]{display:none}
+#gptBox textarea{height:110px;border-radius:8px;padding:9px;border:1px solid #cbc9d5}
+#gptBox p,#gptBox small,#gptSent,#gptResult{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+#gptBox small{display:block;margin:6px 0}
+#gptBox hr{border:0;border-top:1px solid #dedde7;margin:16px 0}
+#gptGo,#gptApply,#gptStart{background:#006958;color:white;border-color:#006958}
+#gptApply{width:100%;margin-top:10px}
 </style>
 <aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="dashboard">대시보드</button><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button><button id="imageFailures">이미지 수집 실패</button></div><h2>내 대화</h2><nav id="channels" aria-label="대화 목록">
 <div id="allConversations"></div>
@@ -157,7 +170,7 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 <div id="groupDMList" class="group-body"></div>
 </div>
 </nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
-<main><div id="tools"><div id="heading"><h1 id="title">전체 대화</h1><div id="count"></div><small id="v2Badge" hidden style="margin-left:auto;color:#006958;font-weight:700">v2.0 · SQLite</small><button id="v2Add" hidden>JSON 메시지 추가</button><input type="file" hidden id="v2Input" accept=".json,application/json"><button id="latest" hidden>최신 ↓</button><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
+<main><div id="tools"><div id="heading"><h1 id="title">전체 대화</h1><div id="count"></div><small id="v2Badge" hidden style="margin-left:auto;color:#006958;font-weight:700">v2.0 · SQLite</small><button id="gptStart">GPT로 업데이트</button><button id="v2Add" hidden>JSON 메시지 추가</button><input type="file" hidden id="v2Input" accept=".json,application/json"><button id="latest" hidden>최신 ↓</button><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
 <div id="v2Files" hidden>
 <div class="row"><button id="attachMany">첨부 원본 추가</button><input id="attachPicker" hidden multiple type="file">
 <button id="audit">파일 검사</button><button id="v2Backup">전체 백업</button><small id="fileCounts"></small></div>
@@ -208,15 +221,34 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 <div id="autoState" role="status" style="font-size:13px;color:#4f4670;padding-top:8px"></div><div id="status" role="status"></div>
 <button id="more" hidden>이전 메시지 50건 더 보기</button><div id="list"></div>
 <p>동료에게는 대화 파일을 제외하고 HTML 파일만 전달하세요.</p></main>
+<dialog id="gptBox" aria-labelledby="gptTitle">
+<div class="row"><h2 id="gptTitle">GPT로 업데이트</h2><button id="gptClose" style="margin-left:auto">닫기</button></div>
+<p>기존 ChatGPT의 Slack 연결을 사용합니다. 요청을 직접 보내고 결과를 이 창에 가져오세요.</p>
+<strong>1　대화와 기간 선택</strong>
+<div class="row"><label>종류<select id="gptKind"><option value="channel">채널</option><option value="dm">개인 DM</option><option value="group">단체 DM</option></select></label>
+<label style="flex:2">대화 이름 또는 ID<input id="gptName" list="gptKnown" autocomplete="off" maxlength="120"><datalist id="gptKnown"></datalist></label></div>
+<div class="row"><label>시작일<input id="gptFrom" type="date"></label><label>종료일<input id="gptTo" type="date"></label></div>
+<small id="gptHint"></small>
+<div class="row"><button id="gptGo">요청 복사하고 ChatGPT 열기 ↗</button><button id="gptSee">요청문 보기</button></div>
+<textarea id="gptText" aria-label="복사할 요청문" readonly hidden></textarea>
+<div id="gptSent" role="status"></div>
+<hr><strong>2　ChatGPT 결과 가져오기</strong>
+<div class="row"><button id="gptChoose">결과 파일 선택</button><input id="gptFile" type="file" accept=".json,application/json" hidden>
+<button id="gptPaste">직접 붙여넣기</button></div>
+<textarea id="gptRaw" aria-label="ChatGPT 결과" placeholder="ChatGPT의 코드 복사 버튼으로 복사한 내용을 붙여넣으세요." hidden></textarea>
+<div id="gptResult" role="status"></div>
+<button id="gptApply" disabled>새 메시지 저장</button>
+<small id="gptWhere"></small>
+</dialog>
 <script>
 const el=id=>document.getElementById(id), action=(id,fn)=>el(id).onclick=fn, say=t=>el('status').textContent=t
 const viewingV2=!!globalThis.simcV2
 let data=new Map(), demo=false, limit=50
 const kstDay=(millis=Date.now())=>new Date(millis+32400000).toISOString().slice(0,10)
 const cleanName=name=>name.trim().replace(/^#/,'')
-function channelDates(){
+function channelDates(source=demo?[]:data){
  const latest=new Map()
- if(!demo)for(const m of data.values()){
+ for(const m of source.values()){
   const name=cleanName(m.channel)
   const ms=Date.parse(m.sent)
   if(!Number.isFinite(ms))continue
@@ -311,10 +343,15 @@ function gptPreview(text,key,from,to,existing){
  const items=Array.isArray(doc)?doc:doc?.complete===true?doc.messages:null
  if(!Array.isArray(items))reject('요청문에 지정된 형식으로 결과를 다시 받아 주세요.')
  const known=new Map(),rows=[],rooms=new Set()
+ const roomName=isPrivateConversation(key)?conversationName(key):key
+ let savedName=key
  for(const m of existing.values()){
   const ref=slackIdentity(m.url)
   known.set(ref?.id||m.url,m.url)
-  if(ref&&cleanName(m.channel)===key)rooms.add(ref.room)
+  if(cleanName(m.channel)===key){
+   savedName=m.channel
+   if(ref)rooms.add(ref.room)
+  }
  }
  if(rooms.size>1)reject('같은 이름의 대화가 여러 개입니다. 대화 ID로 구분해서 요청하세요.')
  let copies=0
@@ -322,6 +359,7 @@ function gptPreview(text,key,from,to,existing){
   if(typeof m?.channel!=='string'||cleanName(m.channel)!==key)reject('다른 대화가 섞여 있어 저장하지 않았습니다. 대화 이름을 확인하세요.')
   const ref=slackIdentity(m.url)
   if(!ref||(rooms.size&&!rooms.has(ref.room)))reject('Slack 원문 링크나 대화 ID가 일치하지 않습니다.')
+  if(/^[CDG][A-Z0-9]{8,}$/.test(roomName)&&!ref.room.endsWith('/'+roomName))reject('지정한 Slack 대화 ID와 원문이 일치하지 않습니다.')
   rooms.add(ref.room)
   const stamp=Date.parse(m.sent)
   if(typeof m.sent!=='string'||!/^\d{4}-\d\d-\d\dT.*(Z|[+-]\d\d:\d\d)$/i.test(m.sent)||!Number.isFinite(stamp)||
@@ -329,7 +367,7 @@ function gptPreview(text,key,from,to,existing){
   const parent=m.parentUrl?slackIdentity(m.parentUrl):null
   if(m.parentUrl&&(!parent||parent.room!==ref.room||parent.id===ref.id))reject('답글의 원문 링크를 확인하세요.')
   const cleaned=new Map()
-  try{merge(cleaned,[{url:ref.id,author:m.author,channel:key,sent:new Date(stamp+32400000).toISOString().slice(0,-1)+'+09:00',
+  try{merge(cleaned,[{url:ref.id,author:m.author,channel:savedName,sent:new Date(stamp+32400000).toISOString().slice(0,-1)+'+09:00',
    body:m.body,parentUrl:known.get(parent?.id)||parent?.id||'',files:m.files??[]}])}catch{reject('작성자, 본문 또는 첨부 파일명이 비어 있습니다. 결과를 다시 요청하세요.')}
   if(known.has(ref.id))continue
   const row=cleaned.get(ref.id)
@@ -1305,6 +1343,186 @@ reset()
 let v2Busy=false
 const ready=viewingV2?openSnapshot():initFiles()
 
+let gptState=null
+function gptStatus(text,error=false){
+ el('gptResult').textContent=text
+ el('gptResult').style.color=error?'#a52b31':'#006958'
+}
+function gptScope(){
+ const kind=el('gptKind').value,name=el('gptName').value.trim().replace(/^[#@]/,'').trim()
+ const key=collectorKinds[kind].prefix+name
+ const from=el('gptFrom').value,to=el('gptTo').value
+ const valid=name&&!/[<>#@\r\n]/.test(name)&&!(kind==='channel'&&/\s/.test(name))&&from&&to&&from<=to&&to<=kstDay()
+ return {key,from,to,valid}
+}
+function gptChange(suggest){
+ const state=gptState
+ if(!state)return
+ state.version++
+ state.preview=null
+ el('gptApply').disabled=true
+ el('gptRaw').value=''
+ el('gptSent').textContent=''
+ gptStatus('')
+ const latest=state.dates.get(gptScope().key)
+ if(suggest){
+  el('gptFrom').value=latest||kstDay(Date.now()-6*86400000)
+  el('gptTo').value=kstDay()
+ }
+ const {key,from,to,valid}=gptScope()
+ const ref=state.refs.get(key)
+ el('gptHint').textContent=!valid?'대화 이름과 오늘까지의 날짜를 확인하세요.':
+  (latest?'마지막 보관일 '+latest:'첫 요청은 최근 7일을 추천합니다.')+' · 한국 시간 기준'+(ref?' · 기존 원문 링크 1개 포함':'')
+ el('gptGo').disabled=el('gptSee').disabled=el('gptChoose').disabled=el('gptPaste').disabled=!valid
+ el('gptText').value=valid?gptPrompt(key,from,to,ref):''
+}
+function gptKindChanged(name=''){
+ const kind=el('gptKind').value,settings=collectorKinds[kind]
+ el('gptName').placeholder=settings.example
+ el('gptName').value=name.slice(settings.prefix.length)
+ el('gptKnown').replaceChildren(...[...gptState.dates.keys()].filter(k=>collectorKind(k)===kind).sort().map(k=>new Option(k,k.slice(settings.prefix.length))))
+ gptChange(true)
+}
+action('gptStart',async()=>{
+ try{
+  await ready
+  if(viewingV2&&v2Busy)return say('저장이 끝난 후 다시 시도하세요.')
+  const previous=viewingV2?null:await savedArchive()
+  const base=new Map()
+  if(previous?.raw)merge(base,JSON.parse(previous.raw))
+  if(!demo)for(const [url,m] of data)base.set(url,m)
+  const refs=new Map()
+  for(const m of base.values()){
+   const ref=slackIdentity(m.url),key=cleanName(m.channel)
+   if(ref&&!refs.has(key))refs.set(key,ref.id)
+  }
+  const active=demo?'':cleanName(el('channel').value)
+  const dates=channelDates(base)
+  const target=active||(dates.size===1?[...dates.keys()][0]:'')
+  gptState={base,previous,dates,refs,version:0}
+  el('gptKind').value=collectorKind(target)
+  el('gptRaw').hidden=el('gptText').hidden=true
+  el('gptSee').textContent='요청문 보기'
+  el('gptWhere').textContent=viewingV2?'이 컴퓨터의 SQLite 보관함에 저장합니다.':'현재 목록과 기존 보관함을 합쳐 이 브라우저에 암호화 없이 저장합니다. 샘플은 제외합니다.'
+  gptKindChanged(target)
+  el('gptBox').showModal()
+  if(!target)el('gptName').focus()
+ }catch{say('보관함을 열지 못했습니다. 브라우저 저장 권한을 확인하세요.')}
+})
+el('gptKind').onchange=()=>gptKindChanged()
+el('gptName').oninput=()=>gptChange(true)
+el('gptFrom').oninput=el('gptTo').oninput=()=>gptChange(false)
+action('gptClose',()=>el('gptBox').close())
+el('gptBox').onclose=()=>{
+ gptState=null
+ for(const id of ['gptRaw','gptText','gptName'])el(id).value=''
+}
+action('gptSee',()=>{
+ const t=el('gptText')
+ t.hidden=!t.hidden
+ el('gptSee').textContent=t.hidden?'요청문 보기':'요청문 접기'
+})
+action('gptGo',async()=>{
+ const t=el('gptText'),notice=el('gptSent')
+ if(!t.value)return
+ let copy
+ try{copy=navigator.clipboard.writeText(t.value)}catch{}
+ if(copy){
+  window.open('https://chatgpt.com/','_blank','noopener,noreferrer')
+  try{await copy;notice.textContent='복사했습니다. ChatGPT에 붙여넣고 전송한 뒤 이 창으로 돌아오세요.'}
+  catch{copy=null}
+ }
+ if(!copy){
+  t.hidden=false;t.select();el('gptSee').textContent='요청문 접기'
+  notice.textContent='복사 권한이 없습니다. 요청문을 선택해 Ctrl+C 또는 ⌘C로 복사하세요.'
+ }
+ const link=node('a',' ChatGPT 열기 ↗')
+ link.href='https://chatgpt.com/';link.target='_blank';link.rel='noopener noreferrer';notice.append(link)
+})
+function gptCheck(text){
+ const state=gptState
+ state.preview=null
+ el('gptApply').disabled=true
+ const {key,from,to,valid}=gptScope()
+ if(!valid)return gptStatus('대화와 기간을 먼저 확인하세요.',true)
+ try{
+  if(new Blob([text]).size>32*1024*1024)throw Error('기간을 나눠 32 MiB 이하로 받아 주세요.')
+  const result=gptPreview(text,key,from,to,state.base)
+  const {rows,skipped,copies,legacy}=result
+  gptStatus(key+' · 새 메시지 '+rows.length+'건 · 중복 '+skipped+'건 · 첨부 '+copies+'개'+
+   (legacy?'\n조회 완료 표시가 없습니다. 전체 기간이 맞는지 확인하세요.':'')+
+   (!rows.length?'\n추가할 메시지가 없습니다.':''))
+  state.preview={key,from,to,rows,copies}
+  el('gptApply').disabled=!rows.length
+ }catch(error){gptStatus(error.message,true)}
+}
+action('gptChoose',()=>el('gptFile').click())
+el('gptFile').onchange=async()=>{
+ const input=el('gptFile'),file=input.files[0]
+ input.value=''
+ if(!file)return
+ const state=gptState,version=++state.version
+ el('gptRaw').hidden=true
+ el('gptApply').disabled=true
+ state.preview=null
+ if(file.size>32*1024*1024)return gptStatus('32 MiB 이하 파일을 선택하세요.',true)
+ try{
+  const text=await file.text()
+  if(state===gptState&&state.version===version)gptCheck(text)
+ }catch{gptStatus('파일을 읽지 못했습니다. 다시 선택하세요.',true)}
+}
+action('gptPaste',()=>{
+ gptState.version++
+ gptState.preview=null
+ el('gptApply').disabled=true
+ gptStatus('')
+ el('gptRaw').hidden=false
+ el('gptRaw').value=''
+ el('gptRaw').focus()
+})
+el('gptBox').onpaste=event=>{
+ if(['INPUT','TEXTAREA'].includes(event.target.tagName)||!gptScope().valid)return
+ const text=event.clipboardData?.getData('text/plain')||''
+ if(!text.trim())return
+ event.preventDefault()
+ el('gptRaw').hidden=false
+ el('gptRaw').value=text
+ el('gptRaw').oninput()
+}
+el('gptRaw').oninput=()=>{gptState.version++;gptCheck(el('gptRaw').value)}
+action('gptApply',async()=>{
+ const state=gptState,preview=state?.preview
+ if(!preview?.rows.length||state.busy)return
+ const {key,from,to,rows,copies}=preview
+ const scope=gptScope()
+ if(!scope.valid||scope.key!==key||scope.from!==from||scope.to!==to)return gptChange(false)
+ const dialog=el('gptBox')
+ const body=JSON.stringify(rows)
+ if(new Blob([body]).size>32*1024*1024)return gptStatus('기간을 나눠 다시 요청하세요.',true)
+ state.busy=true
+ dialog.inert=true
+ dialog.oncancel=e=>e.preventDefault()
+ gptStatus('저장하고 있습니다…')
+ try{
+  let added=rows.length
+  if(viewingV2){
+   added=(await (await v2Request('/messages',body)).json()).added
+   await loadV2()
+  }else{
+   const merged=new Map(state.base)
+   for(const m of rows)merged.set(m.url,m)
+   await storeArchive(state.previous,JSON.stringify([...merged.values()]))
+   data=merged;demo=false
+   reset();queueBackup();await checkStorage()
+  }
+  panel(false)
+  el('channel').value=rows[0].channel
+  showRecent()
+  dialog.close()
+  say(key+' · 새 메시지 '+added+'건 저장 완료'+(copies?' · '+(viewingV2?'첨부 원본 추가':'메시지의 PC 파일 연결')+'에서 원본을 선택하세요.':''))
+ }catch{gptStatus('저장 여부를 확인하지 못했습니다. 창을 닫고 보관함을 다시 열어 확인하세요.',true)}
+ finally{state.busy=false;dialog.inert=false;dialog.oncancel=null}
+})
 async function v2Request(path,body){
  const headers={'X-SIMC-Viewer':sessionStorage.getItem('viewerKey')||''}
  if(body)headers['Content-Type']=body instanceof Blob?'application/octet-stream':'application/json'

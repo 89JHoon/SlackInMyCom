@@ -5,6 +5,42 @@ const all={},document={querySelector:()=>new Element(),getElementById:id=>all[id
 let saved=null; const confirm=()=>true,localStorage={getItem:()=>saved,setItem:(k,v)=>saved=v,removeItem:()=>saved=null};eval(src+`
 ;(async()=>{
 await ready
+const dialog=el('gptBox')
+dialog.showModal=()=>{dialog.open=true}
+dialog.close=()=>{dialog.open=false;dialog.onclose()}
+const first={url:'https://team.slack.com/archives/C44/p111',channel:'개발',body:'비공개내용예시',author:'테스트',sent:'2025-01-01T16:00:00Z',starred:true}
+const nextMsg={...first,url:first.url+'2',body:'새 메시지',sent:'2025-01-02T23:59:59+09:00'}
+saved=JSON.stringify([first])
+await el('gptStart').onclick()
+assert(dialog.open)
+assert.equal(el('gptName').value,'개발')
+assert.equal(el('gptFrom').value,'2025-01-02')
+assert(el('gptText').value.includes(first.url))
+assert(!el('gptText').value.includes(first.body))
+el('gptPaste').onclick()
+el('gptRaw').value=JSON.stringify({complete:false,messages:[nextMsg]})
+el('gptRaw').oninput()
+assert(el('gptApply').disabled)
+el('gptRaw').value=JSON.stringify({complete:true,messages:[first,nextMsg]})
+el('gptRaw').oninput()
+assert(!el('gptApply').disabled)
+el('gptFrom').oninput()
+assert(el('gptApply').disabled)
+el('gptFile').files=[new File([JSON.stringify([first,nextMsg])],'sample.json')]
+await el('gptFile').onchange()
+assert(el('gptResult').textContent.includes('중복 1건'))
+await el('gptApply').onclick()
+assert(!dialog.open)
+assert.equal(JSON.parse(saved).length,2)
+assert(data.get(first.url).starred)
+assert.equal(el('channel').value,'개발')
+await el('gptStart').onclick()
+el('gptPaste').onclick()
+el('gptRaw').value=JSON.stringify([nextMsg])
+el('gptRaw').oninput()
+assert(el('gptApply').disabled)
+dialog.close()
+data.clear();saved=null;reset()
 el('sample').onclick();assert.equal(data.size,4)
 el('channel').value='개발';el('q').value='발표';render();assert(el('count').textContent.includes('1건 /'))
 const m={url:'https://example.org/1',author:'A',sent:'2026-12-21',channel:'test',body:'hello'}
