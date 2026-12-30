@@ -23,7 +23,7 @@ class ViewerTest(unittest.TestCase):
         run("import", source, self.path)
 
     def start(self):
-        db = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, check_same_thread=False)
+        db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, check_same_thread=False)
         self.addCleanup(db.close)
         self.server = viewer(db)
         self.addCleanup(self.server.server_close)
@@ -64,3 +64,36 @@ class ViewerTest(unittest.TestCase):
             db.execute("UPDATE messages SET raw='{}'")
         with self.assertRaises(ValueError):
             self.start()
+
+    def post(self, path, payload, expected=200, origin=None):
+        headers = {"X-SIMC-Viewer": self.server.token, "Content-Type": "application/json",
+                   "Origin": origin or "http://" + self.server.address}
+        with closing(HTTPConnection(self.server.address, timeout=5)) as client:
+            client.request("POST", path, json.dumps(payload).encode(), headers)
+            response = client.getresponse()
+            self.assertEqual(response.status, expected)
+            if expected == 200:
+                return json.loads(response.read())
+
+    def test_add_favorite_and_export(self):
+        self.start()
+        old, reply = json.loads(self.request("/snapshot"))["messages"]
+        new = dict(reply, url="https://example.org/3", body="추가", starred=False)
+        self.post("/messages", [new], 403, origin="https://example.org")
+        self.post("/messages", [new, {}], 400)
+        self.assertEqual(self.post("/messages", [new, new, dict(old, body="수정")]),
+                         {"added": 1, "skipped": 2})
+        self.post("/favorite", {"url": new["url"], "starred": True})
+        self.post("/favorite", {"url": reply["url"], "starred": False})
+        self.post("/favorite", {"url": old["url"], "starred": "true"}, 400)
+        self.assertEqual(self.post("/messages", [new])["added"], 0)
+        expected = [old, dict(reply, starred=False), dict(new, starred=True)]
+        self.assertEqual(json.loads(self.request("/snapshot"))["messages"], expected)
+        backup = self.path.with_suffix(".out.simc")
+        restored = self.path.with_suffix(".restored")
+        self.assertEqual(run("export", backup, self.path), (3, 1, 0))
+        run("import", backup, restored)
+        for path in [self.path, restored]:
+            with closing(sqlite3.connect(path)) as db:
+                rows = db.execute("SELECT raw FROM messages ORDER BY rowid")
+                self.assertEqual([json.loads(r[0]) for r in rows], expected)

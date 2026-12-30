@@ -157,7 +157,7 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 <div id="groupDMList" class="group-body"></div>
 </div>
 </nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
-<main><div id="tools"><div id="heading"><h1 id="title">전체 대화</h1><div id="count"></div><small id="v2Badge" hidden style="margin-left:auto;color:#006958;font-weight:700">v2.0 · SQLite · 읽기 전용</small><button id="latest" hidden>최신 ↓</button><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
+<main><div id="tools"><div id="heading"><h1 id="title">전체 대화</h1><div id="count"></div><small id="v2Badge" hidden style="margin-left:auto;color:#006958;font-weight:700">v2.0 · SQLite</small><button id="v2Add" hidden>JSON 메시지 추가</button><input type="file" hidden id="v2Input" accept=".json,application/json"><button id="latest" hidden>최신 ↓</button><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
 <div id="matchNav" hidden><button id="prevHit" title="Enter">↑ 이전</button><button id="nextHit" title="Shift + Enter">↓ 다음</button><span id="hitNo" aria-live="polite"></span></div>
 </div>
 <div id="drawer"><section><h2>필요한 대화를 내 컴퓨터에서 찾아보세요</h2>
@@ -887,9 +887,7 @@ function render(){
   const star=add('button',m.starred?'★ 즐겨찾기 해제':'☆ 즐겨찾기')
   star.className='star';star.setAttribute('aria-pressed',String(!!m.starred))
   if(viewingV2){
-   star.disabled=true
-   star.hidden=!m.starred
-   star.textContent='★ 즐겨찾기'
+   star.onclick=()=>saveFavorite(m)
   }else star.onclick=()=>{m.starred=!m.starred;changed()}
   const children=replies.get(m.url)
   if(grouped&&!nested&&children){
@@ -1226,12 +1224,59 @@ action('forget',async()=>{
  }catch{say('삭제하지 못했습니다. 브라우저 권한을 확인하세요.')}
 })
 reset()
+let v2Busy=false
 const ready=viewingV2?openSnapshot():initFiles()
 
-async function v2Request(path){
- const response=await fetch(path,{headers:{'X-SIMC-Viewer':sessionStorage.getItem('viewerKey')||''},cache:'no-store'})
- if(!response.ok)throw Error('snapshot')
+async function v2Request(path,body){
+ const headers={'X-SIMC-Viewer':sessionStorage.getItem('viewerKey')||''}
+ if(body)headers['Content-Type']='application/json'
+ const response=await fetch(path,{method:body?'POST':'GET',body,headers,cache:'no-store'})
+ if(!response.ok)throw Error(String(response.status))
  return response
+}
+async function writeV2(task){
+ if(v2Busy)return say('저장 중입니다. 잠시 후 다시 시도하세요.')
+ v2Busy=true
+ el('v2Add').disabled=true
+ say('SQLite에 저장 중…')
+ try{await task()}
+ catch(error){
+  say(error.message==='400'?'JSON 메시지 형식을 확인하세요. 이번 파일은 저장하지 않았습니다.':
+   error.message==='413'?'JSON 파일을 32 MiB 이하로 나누어 주세요.':
+   '저장 결과를 확인하지 못했습니다. 새로고침 후 다시 확인하세요.')
+ }finally{
+  v2Busy=false
+  el('v2Add').disabled=false
+ }
+}
+function saveFavorite(m){
+ return writeV2(async()=>{
+  const result=await (await v2Request('/favorite',JSON.stringify({url:m.url,starred:!m.starred}))).json()
+  m.starred=result.starred
+  render()
+  say(m.starred?'즐겨찾기에 저장했습니다.':'즐겨찾기에서 해제했습니다.')
+ })
+}
+async function addV2(file){
+ if(!file)return
+ if(file.size>32*1024*1024)return say('JSON 파일을 32 MiB 이하로 나누어 주세요.')
+ if(!confirm('이 파일의 새 메시지를 SQLite에 추가할까요? 같은 원문 URL은 기존 내용과 즐겨찾기를 유지합니다.'))return
+ return writeV2(async()=>{
+  const body=await file.text()
+  if(!body.trim())throw Error('400')
+  const result=await (await v2Request('/messages',body)).json()
+  await loadV2()
+  say('추가 '+result.added+'건 · 중복 제외 '+result.skipped+'건 · 전체 '+data.size+'건')
+ })
+}
+async function loadV2(){
+ const snapshot=await (await v2Request('/snapshot')).json()
+ const archive=new Map()
+ merge(archive,snapshot.messages)
+ localCopies.clear()
+ snapshot.files.forEach(([key,type],index)=>localCopies.set(key,{index,type}))
+ data=archive
+ reset()
 }
 async function readCopy(key,name){
  if(!viewingV2)return storeOp('readonly',s=>s.get(key))
@@ -1246,19 +1291,22 @@ async function openSnapshot(){
  el('autoState').hidden=true
  document.querySelector('aside footer').textContent='내 컴퓨터의 SQLite 보관함'
  document.querySelector('main > p').hidden=true
- document.title='SlackInMyCom v2.0 · 읽기 전용'
+ document.title='SlackInMyCom v2.0 · SQLite'
  say('SQLite 보관함을 여는 중입니다…')
  try{
   if(location.hash){
    sessionStorage.setItem('viewerKey',location.hash.slice(1))
    history.replaceState(null,'','/')
   }
-  const snapshot=await (await v2Request('/snapshot')).json()
-  const archive=new Map()
-  merge(archive,snapshot.messages)
-  snapshot.files.forEach(([key,type],index)=>localCopies.set(key,{index,type}))
-  data=archive
-  reset()
+  await loadV2()
+  const input=el('v2Input')
+  el('v2Add').hidden=false
+  action('v2Add',()=>input.click())
+  input.onchange=()=>{
+   const file=input.files[0]
+   input.value=''
+   return addV2(file)
+  }
   say('메시지 '+data.size+'건 · 첨부 원본 '+localCopies.size+'개')
  }catch{
   el('list').replaceChildren()

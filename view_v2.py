@@ -1,4 +1,4 @@
-"""Serve a read-only v2 snapshot to one local browser session."""
+"""Serve a local v2 archive to one local browser session."""
 import argparse
 from contextlib import closing
 import hashlib
@@ -15,8 +15,30 @@ from slack_connect import Handler, HTML
 
 
 class Viewer(Handler):
+    def authorized(self):
+        token = self.headers.get("X-SIMC-Viewer", "")
+        return (self.headers.get("Host") == self.server.address and token.isascii()
+                and secrets.compare_digest(token, self.server.token))
+
     def do_POST(self):
-        self.reply(405)
+        if self.path not in ("/messages", "/favorite"):
+            return self.reply(405)
+        if not self.authorized() or self.headers.get("Origin") != "http://" + self.server.address:
+            return self.reply(403)
+        if self.headers.get_content_type() != "application/json":
+            return self.reply(415)
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 32 * 1024**2:
+                return self.reply(413)
+            raw = self.rfile.read(size)
+            check(len(raw) == size)
+            result = save(self.server.db, self.path, json.loads(raw.decode("utf-8-sig")))
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError):
+            return self.reply(400)
+        except sqlite3.Error:
+            return self.reply(503)
+        self.json_reply(result)
 
     def do_GET(self):
         if self.headers.get("Host") != self.server.address:
@@ -28,14 +50,12 @@ class Viewer(Handler):
                               Content_Security_Policy="default-src 'none'; script-src 'unsafe-inline'; "
                               "style-src 'unsafe-inline'; img-src blob: data:; connect-src 'self'; "
                               "base-uri 'none'; frame-ancestors 'none'")
-        token = self.headers.get("X-SIMC-Viewer", "")
-        if not token.isascii() or not secrets.compare_digest(token, self.server.token):
+        if not self.authorized():
             return self.reply(403)
         try:
             if self.path == "/snapshot":
                 rows = self.server.db.execute("SELECT raw FROM messages ORDER BY rowid")
                 messages = [json.loads(row[0]) for row in rows]
-                check(len(messages) == self.server.count)
                 return self.json_reply(dict(messages=messages, files=[
                     [entry["key"], entry["type"]] for entry in self.server.entries]))
             match = re.fullmatch(r"/copy/([0-9]{1,9})", self.path)
@@ -54,25 +74,76 @@ class Viewer(Handler):
             self.reply(500)
 
 
-def viewer(db):
-    db.execute("PRAGMA query_only=ON")
-    db.execute("BEGIN")
+def read_source(db):
     check(db.execute("PRAGMA user_version").fetchone() == (2,))
     header, meta = db.execute("SELECT header,metadata FROM source").fetchone()
     check(header == f"SIMC1 {len(meta)} {hashlib.sha256(meta).hexdigest()}\n".encode())
     source = json.loads(meta)
     check(source["messages"])
-    rows = db.execute("SELECT raw FROM messages ORDER BY rowid")
+    rows = db.execute("SELECT url,raw FROM messages ORDER BY rowid")
     for expected in source["messages"]:
         row = rows.fetchone()
-        check(row and json.loads(row[0]) == expected)
+        check(row and row[0] == expected["url"] and json.loads(row[1]) == expected)
     check(rows.fetchone() is None)
+    return source
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def save(db, route, payload):
+    # Keep the SIMC manifest and searchable rows in the same SQLite commit.
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        source = read_source(db)
+        messages = source["messages"]
+        if route == "/favorite":
+            url, starred = payload["url"], payload["starred"]
+            check(isinstance(starred, bool))
+            message = next((m for m in messages if m["url"] == url), None)
+            check(message is not None)
+            message["starred"] = starred
+            db.execute("UPDATE messages SET raw=? WHERE url=?", (encode(message), url))
+            result = {"starred": starred}
+        else:
+            check(route == "/messages" and isinstance(payload, list) and payload)
+            added = 0
+            for m in payload:
+                check(isinstance(m, dict) and all(isinstance(m[k], str) and m[k].strip()
+                      for k in ("url", "channel", "sent", "author", "body")))
+                url, parent = m["url"], m.get("parentUrl", "")
+                check(url.startswith("https://") and url == url.strip())
+                check(isinstance(parent, str) and parent != url and (not parent or parent.startswith("https://")))
+                check(isinstance(m.get("starred", False), bool))
+                check(isinstance(m.get("files", []), list))
+                for f in m.get("files", []):
+                    check(isinstance(f["name"], str) and f["name"].strip()
+                          and isinstance(f.get("url") or "", str))
+                row = db.execute("INSERT INTO messages VALUES (?,?,?,?,?,?) ON CONFLICT(url) DO NOTHING",
+                                 (url, m["channel"], m["sent"], m["author"], m["body"], encode(m)))
+                if row.rowcount:
+                    messages.append(m)
+                    added += 1
+            result = {"added": added, "skipped": len(payload) - added}
+            if not added:
+                return result
+        meta = encode(source).encode()
+        check(len(meta) <= 256 * 1024**2)
+        header = f"SIMC1 {len(meta)} {hashlib.sha256(meta).hexdigest()}\n".encode()
+        db.execute("UPDATE source SET header=?, metadata=?", (header, meta))
+        return result
+
+
+def viewer(db):
+    with db:
+        db.execute("BEGIN")
+        source = read_source(db)
     server = HTTPServer(("127.0.0.1", 0), Viewer)
     server.address = "127.0.0.1:%d" % server.server_port
     server.token = secrets.token_urlsafe(32)
     server.db = db
     server.entries = source["entries"]
-    server.count = len(source["messages"])
     return server
 
 
@@ -86,9 +157,9 @@ def main():
             run("import", args.source, path)
         if not path.is_file():
             parser.error('보관함이 없습니다. view_v2.py --import "백업.simc"로 시작하세요.')
-        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db, viewer(db) as server:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db, viewer(db) as server:
             url = f"http://{server.address}/#{server.token}"
-            print("v2.0 읽기 전용 · 종료 Ctrl+C · 개인용 주소를 공유하지 마세요.", url, flush=True)
+            print("v2.0 SQLite · 종료 Ctrl+C · 개인용 주소를 공유하지 마세요.", url, flush=True)
             webbrowser.open(url)
             server.serve_forever()
     except KeyboardInterrupt:
