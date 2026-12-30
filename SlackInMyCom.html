@@ -158,6 +158,14 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 </div>
 </nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
 <main><div id="tools"><div id="heading"><h1 id="title">전체 대화</h1><div id="count"></div><small id="v2Badge" hidden style="margin-left:auto;color:#006958;font-weight:700">v2.0 · SQLite</small><button id="v2Add" hidden>JSON 메시지 추가</button><input type="file" hidden id="v2Input" accept=".json,application/json"><button id="latest" hidden>최신 ↓</button><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
+<div id="v2Files" hidden>
+<div class="row"><button id="attachMany">첨부 원본 추가</button><input id="attachPicker" hidden multiple type="file">
+<button id="audit">파일 검사</button><button id="v2Backup">전체 백업</button><small id="fileCounts"></small></div>
+<dialog id="attachReview" style="border:1px solid #ddd;border-radius:14px;padding:22px;max-width:min(440px,85vw)">
+<strong>첨부 원본 저장</strong><p>아래 대화와 파일이 맞는지 확인하세요. 파일은 이 컴퓨터에 저장됩니다.</p>
+<div id="attachSummary" style="overflow:auto;max-height:35vh;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+<form method="dialog" class="row" style="margin-top:18px"><button value="cancel">취소</button><button value="save" style="background:#006958;color:white">저장하기</button></form></dialog>
+<div id="fileReport" role="status" style="max-height:100px;overflow:auto;white-space:pre-wrap;font-size:13px;color:#503963"></div></div>
 <div id="matchNav" hidden><button id="prevHit" title="Enter">↑ 이전</button><button id="nextHit" title="Shift + Enter">↓ 다음</button><span id="hitNo" aria-live="polite"></span></div>
 </div>
 <div id="drawer"><section><h2>필요한 대화를 내 컴퓨터에서 찾아보세요</h2>
@@ -344,6 +352,7 @@ const failedImages=new Map()
 const isImage=name=>/\.(png|jpe?g|webp|gif)$/i.test(name)
 let fileDB=null
 function fileKey(m,f){
+ if(viewingV2&&f.archiveKey)return f.archiveKey
  return JSON.stringify([m.url,f.name,f.url||'',m.files.filter(x=>x.name===f.name&&x.url===f.url).indexOf(f)])
 }
 function storeOp(mode,run,stores=['copies']){
@@ -417,8 +426,18 @@ function offline(box,m,f){
   button(failure?'실패 표시 지우기':'수집 실패 표시',
    ()=>imageFailure(key,failure?null:'원본 수집 실패'))
  }
+ if(viewingV2&&failedImages.has(key)){
+  bar.append(node('small',failedImages.get(key)))
+  button(localCopies.has(key)?'같은 원본으로 복구':'원본 선택',()=>{
+   const picker=document.createElement('input')
+   picker.type='file'
+   picker.onchange=()=>storeFiles([...picker.files],key)
+   picker.click()
+  })
+  return
+ }
  if(!localCopies.has(key)){
-  if(viewingV2)return bar.append(node('small','백업에 원본 없음'))
+
   button('PC 파일 연결',()=>{
    const input=document.createElement('input');input.type='file'
    input.onchange=()=>{
@@ -789,7 +808,7 @@ function render(){
  const channel=el('channel').value
  const direct=isPrivateConversation(channel)
  el('list').classList?.toggle('directView',direct)
- el('title').textContent=mode==='imageFailures'?'이미지 수집 실패':direct?conversationName(channel):({dashboard:'대시보드',all:'대화',stars:'즐겨찾기',files:'첨부파일'})[mode]+(channel?' · # '+channel:'')
+ el('title').textContent=mode==='imageFailures'?(viewingV2?'확인할 첨부파일':'이미지 수집 실패'):direct?conversationName(channel):({dashboard:'대시보드',all:'대화',stars:'즐겨찾기',files:'첨부파일'})[mode]+(channel?' · # '+channel:'')
  sidebar()
  const [q,s,e]=['q','start','end'].map(id=>el(id).value.trim().toLowerCase())
  const author=el('author').value
@@ -1229,7 +1248,7 @@ const ready=viewingV2?openSnapshot():initFiles()
 
 async function v2Request(path,body){
  const headers={'X-SIMC-Viewer':sessionStorage.getItem('viewerKey')||''}
- if(body)headers['Content-Type']='application/json'
+ if(body)headers['Content-Type']=body instanceof Blob?'application/octet-stream':'application/json'
  const response=await fetch(path,{method:body?'POST':'GET',body,headers,cache:'no-store'})
  if(!response.ok)throw Error(String(response.status))
  return response
@@ -1269,24 +1288,139 @@ async function addV2(file){
   say('추가 '+result.added+'건 · 중복 제외 '+result.skipped+'건 · 전체 '+data.size+'건')
  })
 }
-async function loadV2(){
+const damagedFiles=new Set()
+function fileStatus(){
+ failedImages.clear()
+ let missing=0,broken=0
+ for(const key of references(data).keys()){
+  if(!localCopies.has(key)){failedImages.set(key,'원본 없음');missing++}
+  else if(damagedFiles.has(key)){failedImages.set(key,'손상됨');broken++}
+ }
+ el('imageFailures').textContent='확인할 첨부파일  '+failedImages.size
+ el('fileCounts').textContent='보관 '+localCopies.size+'개 · 누락 '+missing+'개'+(broken?' · 손상 '+broken+'개':'')
+}
+async function storeFiles(files,target){
+ if(!files.length)return
+ const refs=references(data), names=new Map(), counts=new Map()
+ for(const [key,name] of refs){
+  const normalized=name.normalize()
+  if(!names.has(normalized))names.set(normalized,[])
+  names.get(normalized).push(key)
+ }
+ for(const f of files)counts.set(f.name.normalize(),(counts.get(f.name.normalize())||0)+1)
+ const tasks=[],notes=[]
+ for(const file of files){
+  const name=file.name.normalize(), keys=names.get(name)||[]
+  let reason=''
+  if(!file.size||file.size>64*1024*1024)reason='빈 파일 또는 64 MiB 초과'
+  else if(target&&!keys.includes(target))reason='파일명이 다릅니다 · '+refs.get(target)+' 선택'
+  else if(!keys.length)reason='메시지에 없는 파일명'
+  else if(!target&&(keys.length!==1||counts.get(name)!==1))reason='동일 이름 여러 개 · 메시지에서 직접 선택'
+  else if(!target&&localCopies.has(keys[0]))reason='이미 보관됨'
+  if(reason)notes.push(file.name+' · '+reason)
+  else tasks.push([file,target||keys[0]])
+ }
+ const report=el('fileReport')
+ report.textContent=notes.join('\n')
+ if(!tasks.length)return
+ const dialog=el('attachReview')
+ el('attachSummary').textContent=tasks.map(([file,key])=>{
+  const m=data.get(JSON.parse(key)[0])
+  return file.name+' · '+m.channel+' · '+m.author+' · '+m.sent
+ }).join('\n')
+ dialog.returnValue=''
+ const confirmed=new Promise(resolve=>dialog.onclose=()=>resolve(dialog.returnValue==='save'))
+ dialog.showModal()
+ if(!await confirmed)return
+ return writeV2(async()=>{
+  let saved=0
+  for(const [file,key] of tasks){
+   report.textContent='원본 확인 중 · '+file.name
+   try{
+    if(isImage(file.name)){
+     const url=URL.createObjectURL(file)
+     try{const image=new Image();image.src=url;await image.decode()}
+     finally{URL.revokeObjectURL(url)}
+    }
+    const info={key,name:file.name,size:file.size,digest:await digest(file)}
+    const body=new Blob([JSON.stringify(info),'\n',file])
+    const result=await (await v2Request('/attach',body)).json()
+    if(result.state==='conflict')notes.push(file.name+' · 저장된 원본과 내용이 다릅니다')
+    else if(result.state==='existing')notes.push(file.name+' · 이미 보관됨')
+    else saved++
+   }catch{notes.push(file.name+' · 저장 실패 · 원본과 저장 공간을 확인하세요')}
+  }
+  await loadV2(true)
+  report.textContent=['저장 '+saved+'개 · 제외 '+notes.length+'개',...notes].join('\n')
+  say('첨부파일 처리가 끝났습니다.')
+ })
+}
+async function auditFiles(){
+ const result=await (await v2Request('/audit')).json()
+ damagedFiles.clear()
+ for(const key of result.damaged)damagedFiles.add(key)
+ fileStatus()
+}
+function setupFiles(){
+ el('v2Files').hidden=false
+ const picker=el('attachPicker')
+ action('attachMany',()=>picker.click())
+ picker.onchange=()=>{const files=[...picker.files];picker.value='';return storeFiles(files)}
+ action('audit',()=>writeV2(async()=>{
+  el('fileReport').textContent='저장한 원본을 검사하고 있습니다…'
+  try{
+   await loadV2(true)
+   el('fileReport').textContent=failedImages.size?'왼쪽 확인할 첨부파일에서 누락·손상된 원본을 선택하세요.':'모든 첨부 원본을 확인했습니다.'
+   say('파일 검사 완료')
+  }catch{el('fileReport').textContent='검사 실패 · 실행기와 저장 공간을 확인하세요.';throw Error()}
+ }))
+ action('v2Backup',()=>writeV2(async()=>{
+  const report=el('fileReport')
+  report.textContent='첨부 원본과 메시지를 확인하는 중입니다…'
+  try{
+   const blob=await (await v2Request('/backup')).blob()
+   const a=node('a','')
+   a.href=URL.createObjectURL(blob)
+   a.download='SlackInMyCom-'+kstDay()+'.simc'
+   a.click()
+   setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+   report.textContent='백업 다운로드를 요청했습니다. 누락된 원본은 포함되지 않습니다.'
+   say('다운로드 폴더에서 SIMC 파일을 확인하세요.')
+  }catch{report.textContent='백업 실패 · 파일 검사 후 여유 공간을 확인하세요.';say('백업을 만들지 못했습니다.')}
+ }))
+}
+async function loadV2(audit=false){
  const snapshot=await (await v2Request('/snapshot')).json()
  const archive=new Map()
  merge(archive,snapshot.messages)
+ for(const raw of snapshot.messages){
+  const counts=new Map()
+  ;(raw.files||[]).forEach((f,i)=>{
+   const pair=JSON.stringify([f.name,f.url||'']),n=counts.get(pair)||0
+   archive.get(raw.url).files[i].archiveKey=JSON.stringify([raw.url,f.name,f.url||'',n])
+   counts.set(pair,n+1)
+  })
+ }
  localCopies.clear()
  snapshot.files.forEach(([key,type],index)=>localCopies.set(key,{index,type}))
  data=archive
- reset()
+ if(audit)await auditFiles()
+ else fileStatus()
+ if(audit)render()
+ else reset()
 }
 async function readCopy(key,name){
  if(!viewingV2)return storeOp('readonly',s=>s.get(key))
  const {index,type}=localCopies.get(key)
- const response=await v2Request('/copy/'+index)
+ const response=await v2Request('/copy/'+index).catch(error=>{
+  if(error.message==='500'){damagedFiles.add(key);fileStatus();render()}
+  throw error
+ })
  return new File([await response.blob()],name,{type})
 }
 async function openSnapshot(){
  panel(false)
- el('manage').hidden=el('imageFailures').hidden=true
+ el('manage').hidden=true
  el('v2Badge').hidden=false
  el('autoState').hidden=true
  document.querySelector('aside footer').textContent='내 컴퓨터의 SQLite 보관함'
@@ -1299,6 +1433,7 @@ async function openSnapshot(){
    history.replaceState(null,'','/')
   }
   await loadV2()
+  setupFiles()
   const input=el('v2Input')
   el('v2Add').hidden=false
   action('v2Add',()=>input.click())
