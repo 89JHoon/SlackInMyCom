@@ -154,6 +154,11 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 #gptBox hr{border:0;border-top:1px solid #dedde7;margin:16px 0}
 #gptGo,#gptApply,#gptStart{background:#006958;color:white;border-color:#006958}
 #gptApply{width:100%;margin-top:10px}
+@media(max-height:820px){
+ #gptBox{padding:14px 20px;max-height:96dvh}
+ #gptBox .row,#gptBox p,#gptBox hr{margin:5px 0}
+ #gptBox button,#gptBox input,#gptBox select{padding:6px 10px;min-height:34px}
+}
 </style>
 <aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="dashboard">대시보드</button><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button><button id="imageFailures">이미지 수집 실패</button></div><h2>내 대화</h2><nav id="channels" aria-label="대화 목록">
 <div id="allConversations"></div>
@@ -223,7 +228,7 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 <p>동료에게는 대화 파일을 제외하고 HTML 파일만 전달하세요.</p></main>
 <dialog id="gptBox" aria-labelledby="gptTitle">
 <div class="row"><h2 id="gptTitle">GPT로 업데이트</h2><button id="gptClose" style="margin-left:auto">닫기</button></div>
-<p>기존 ChatGPT의 Slack 연결을 사용합니다. 자동 저장을 켜려면 요청을 복사하기 전에 결과를 받을 폴더를 선택하세요.</p>
+<p>기존 ChatGPT의 Slack 연결을 사용합니다. 아래에서 요청을 복사한 뒤 ChatGPT에 붙여넣고 전송하세요.</p>
 <strong>1　대화와 기간 선택</strong>
 <div class="row"><label>종류<select id="gptKind"><option value="channel">채널</option><option value="dm">개인 DM</option><option value="group">단체 DM</option></select></label>
 <label style="flex:2">대화 이름 또는 ID<input id="gptName" list="gptKnown" autocomplete="off" maxlength="120"><datalist id="gptKnown"></datalist></label></div>
@@ -235,8 +240,8 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 <div class="row"><button id="gptGo">요청 복사하고 ChatGPT 열기 ↗</button><button id="gptSee">요청문 보기</button></div>
 <textarea id="gptText" aria-label="복사할 요청문" readonly hidden></textarea>
 <div id="gptSent" role="status"></div>
-<hr><strong>2　결과를 직접 가져오려면</strong>
-<small>JSON과 함께 .bin 원본을 받았다면 한 번에 선택하세요. 파일명은 그대로 두세요.</small>
+<hr><strong id="resultStep">2　결과 파일을 이 창에 끌어 놓거나 선택하세요</strong>
+<small>JSON과 함께 받은 .bin 파일도 모두 가져오세요. 내용을 확인하고 저장을 누르세요.</small>
 <div class="row"><button id="gptChoose">결과 파일 선택</button><input id="gptFile" type="file" multiple accept=".json,.bin,application/json" hidden>
 <button id="gptPaste">직접 붙여넣기</button></div>
 <textarea id="gptRaw" aria-label="ChatGPT 결과" placeholder="ChatGPT의 코드 복사 버튼으로 복사한 내용을 붙여넣으세요." hidden></textarea>
@@ -1498,6 +1503,7 @@ function stopInbox(state=gptState){
 function inboxLabel(){
  const job=gptState?.job
  const supported=typeof showDirectoryPicker==='function'
+ el('resultStep').textContent=inboxFolder?'자동 저장이 안 되면 파일을 이 창에 끌어 놓으세요':'2　결과 파일을 이 창에 끌어 놓거나 선택하세요'
  el('inboxPick').hidden=!supported
  el('inboxOff').hidden=!inboxFolder&&!rememberedInbox
  el('inboxReuse').hidden=!rememberedInbox||!!inboxFolder
@@ -1661,7 +1667,10 @@ action('gptStart',async()=>{
   await ready
   if(viewingV2&&v2Busy)return say('저장이 끝난 후 다시 시도하세요.')
   if(!inboxFolder&&fileDB&&typeof showDirectoryPicker==='function'){
-   try{rememberedInbox=await storeOp('readonly',s=>s.get(inboxKey),['archive'])}catch{}
+   try{
+    rememberedInbox=await storeOp('readonly',s=>s.get(inboxKey),['archive'])
+    if(await rememberedInbox?.queryPermission({mode:'read'})==='granted')inboxFolder=rememberedInbox
+   }catch{}
   }
   const previous=viewingV2?null:await savedArchive()
   const base=new Map()
@@ -1739,13 +1748,28 @@ function gptCheck(text,selected=[]){
   el('gptApply').disabled=!rows.length&&!plan.parts.size
  }catch(error){gptStatus(error.message,true)}
 }
-action('gptChoose',()=>{stopInbox();el('gptFile').click()})
+action('gptChoose',()=>el('gptFile').click())
+const updateBox=el('gptBox')
+updateBox.ondragover=event=>{
+ if(!event.dataTransfer.types.includes('Files'))return
+ event.preventDefault()
+ event.dataTransfer.dropEffect=gptScope().valid?'copy':'none'
+}
+updateBox.ondrop=event=>{
+ event.preventDefault()
+ return readGptFiles([...event.dataTransfer.files])
+}
 el('gptFile').onchange=async()=>{
  const input=el('gptFile'),selected=[...input.files]
  input.value=''
- if(!selected.length)return
+ return readGptFiles(selected)
+}
+async function readGptFiles(selected){
+ if(!selected.length||!gptState||gptState.busy)return
+ if(!gptScope().valid)return gptStatus('대화와 기간을 먼저 확인하세요.',true)
  const json=selected.filter(f=>/\.json$/i.test(f.name))
  if(json.length!==1){
+  gptState.version++
   el('gptApply').disabled=true
   gptState.preview=null
   return gptStatus('결과 JSON 하나와 함께 받은 .bin 원본을 선택하세요.',true)
@@ -1760,7 +1784,7 @@ el('gptFile').onchange=async()=>{
  try{
   const text=await file.text()
   if(state===gptState&&state.version===version)gptCheck(text,selected)
- }catch{gptStatus('파일을 읽지 못했습니다. 다시 선택하세요.',true)}
+ }catch{if(state===gptState&&state.version===version)gptStatus('파일을 읽지 못했습니다. 다시 선택하세요.',true)}
 }
 action('gptPaste',()=>{
  stopInbox()

@@ -55,6 +55,9 @@ const lastMsg={...nextMsg,url:nextMsg.url+'9',body:'자동 저장됨'}
 const makeResult=(complete=true)=>new File([JSON.stringify({requestId:autoState.ticket.id,complete,messages:[first,lastMsg]})],autoState.ticket.name)
 await startInbox()
 const autoJob=autoState.job
+el('gptFile').click=()=>{}
+el('gptChoose').onclick()
+assert.strictEqual(autoState.job,autoJob)
 availableFile=makeResult(false)
 await scanInbox(autoState,autoJob)
 await scanInbox(autoState,autoJob)
@@ -469,8 +472,10 @@ const linked=data.get(nextMsg.url)
 assert.deepEqual(await Promise.all(linked.files.map(f=>disk.get(fileKey(linked,f)).text())),['first','second'])
 await editCopy(fileKey(linked,linked.files[1]),null)
 await el('gptStart').onclick()
-el('gptFile').files=[batchFolder.get(batchTicket.name),originalB]
-await el('gptFile').onchange()
+const drop=files=>dialog.ondrop({preventDefault(){},dataTransfer:{files}})
+await drop([originalB])
+assert(el('gptApply').disabled)
+await drop([batchFolder.get(batchTicket.name),originalB])
 assert.equal(gptState.preview.rows.length,0)
 assert.equal(gptState.preview.plan.parts.size,1)
 await el('gptApply').onclick()
