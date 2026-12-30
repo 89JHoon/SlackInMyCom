@@ -145,3 +145,19 @@ python slack_connect.py --client-id YOUR_PUBLIC_CLIENT_ID
 가져오기는 버튼을 눌렀을 때만 진행됩니다. 선택한 기간의 스레드와 최근 보관된 스레드 최대 100개를 확인합니다. 그보다 오래된 보관 밖의 원글에 달린 답글을 가져오려면 시작일을 원글 날짜까지 넓히세요. 접근할 수 없는 링크나 외부 서비스 파일, 64 MiB를 넘는 파일은 첨부 정보만 저장됩니다. 한 번에 내려받는 첨부 총량은 256 MiB이며, 일시적으로 실패한 파일은 기간을 유지해 다시 요청할 수 있습니다. Slack의 요청 한도와 워크스페이스 정책이 적용됩니다.
 
 참고 문서 [Slack PKCE](https://docs.slack.dev/authentication/using-pkce/) · [Slack 파일 다운로드](https://docs.slack.dev/messaging/working-with-files/)
+
+## v2.0 개발판 1단계 — SIMC1 보관함
+
+기존 화면과 DB는 그대로 사용합니다. 아래 명령은 별도 SQLite 사본을 만드는 선택 기능입니다. Windows에서는 python3 대신 python을 사용하세요. 개인 백업은 저장소 밖에서 관리하세요.
+
+```sh
+python3 archive_v2.py verify "/path/to/input.simc"
+python3 archive_v2.py import "/path/to/input.simc"
+python3 archive_v2.py export "/path/to/restored.simc"
+```
+
+- verify는 DB를 만들지 않고 메타데이터와 첨부 조각의 SHA-256을 검사합니다. 원본 없는 참조가 있으면 해당 첨부의 내용은 복구할 수 없습니다.
+- import는 사용자별 SlackInMyCom/v2/archive.sqlite를 최초 한 번 만듭니다. 기준 폴더는 macOS의 ~/Library/Application Support, Windows의 %LOCALAPPDATA%입니다. DB는 암호화되지 않습니다.
+- export는 최초 가져온 스냅샷을 다시 구성하고 검사합니다. 검색용 메시지 테이블의 수정은 반영하지 않습니다. 기존 브라우저의 백업 복원에서 열 수 있습니다.
+- 기존 대상은 교체하지 않습니다. 하드 링크를 지원하는 로컬 디스크와 충분한 임시 공간이 필요합니다. 메타데이터 한도는 256 MiB입니다. 원본 백업은 보존하세요.
+- 아직 기존 화면과 자동 동기화되지 않습니다. 테스트는 Node.js가 설치된 환경에서 python3 -m unittest test_archive_v2로 실행합니다.

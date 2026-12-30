@@ -109,6 +109,7 @@ merge(source,[parent,reply])
 const bytes=new Uint8Array(4194307);bytes[4194306]=187
 const bundle=await createBundle(source,async()=>new File([bytes],'회의.pdf',{type:'application/pdf'}))
 assert.equal(bundle.count,1)
+if(process.argv[2]==="--fixture"){process.stdout.write(Buffer.from(await bundle.blob.arrayBuffer()));return}
 const decoded=await unpack(bundle.blob)
 assert.equal(decoded.archive.get(reply.url).parentUrl,parent.url)
 assert(decoded.archive.get(reply.url).starred)
