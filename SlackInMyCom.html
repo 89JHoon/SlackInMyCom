@@ -157,7 +157,7 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 <div id="groupDMList" class="group-body"></div>
 </div>
 </nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
-<main><div id="tools"><div id="heading"><h1 id="title">전체 대화</h1><div id="count"></div><button id="latest" hidden>최신 ↓</button><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
+<main><div id="tools"><div id="heading"><h1 id="title">전체 대화</h1><div id="count"></div><small id="v2Badge" hidden style="margin-left:auto;color:#006958;font-weight:700">v2.0 · SQLite · 읽기 전용</small><button id="latest" hidden>최신 ↓</button><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
 <div id="matchNav" hidden><button id="prevHit" title="Enter">↑ 이전</button><button id="nextHit" title="Shift + Enter">↓ 다음</button><span id="hitNo" aria-live="polite"></span></div>
 </div>
 <div id="drawer"><section><h2>필요한 대화를 내 컴퓨터에서 찾아보세요</h2>
@@ -202,6 +202,7 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 <p>동료에게는 대화 파일을 제외하고 HTML 파일만 전달하세요.</p></main>
 <script>
 const el=id=>document.getElementById(id), action=(id,fn)=>el(id).onclick=fn, say=t=>el('status').textContent=t
+const viewingV2=!!globalThis.simcV2
 let data=new Map(), demo=false, limit=50
 const kstDay=(millis=Date.now())=>new Date(millis+32400000).toISOString().slice(0,10)
 const cleanName=name=>name.trim().replace(/^#/,'')
@@ -312,6 +313,7 @@ action('resume',async()=>{
  }
 })
 function panel(open){
+ if(viewingV2)open=false
  if(open&&el('channel').value&&!demo)setupCollector(el('channel').value)
  el('drawer').hidden=!open
  if(open&&typeof window!=='undefined')scrollBox().scrollTop=0
@@ -405,17 +407,18 @@ action('purge',async()=>{
  }catch{say('사본을 삭제하지 못했습니다.')}
 })
 function offline(box,m,f){
- if(demo||!fileDB)return
+ if(demo||(!fileDB&&!viewingV2))return
  const key=fileKey(m,f)
  const bar=node('div','','offline');box.append(bar)
  function button(label,fn){const b=node('button',label);b.onclick=fn;bar.append(b)}
- if(isImage(f.name)){
+ if(!viewingV2&&isImage(f.name)){
   const failure=failedImages.get(key)
   if(failure)bar.append(node('small',failure))
   button(failure?'실패 표시 지우기':'수집 실패 표시',
    ()=>imageFailure(key,failure?null:'원본 수집 실패'))
  }
  if(!localCopies.has(key)){
+  if(viewingV2)return bar.append(node('small','백업에 원본 없음'))
   button('PC 파일 연결',()=>{
    const input=document.createElement('input');input.type='file'
    input.onchange=()=>{
@@ -431,13 +434,13 @@ function offline(box,m,f){
  bar.append(node('small','오프라인 보관됨'))
  async function read(preview){
   try{
-   const file=await storeOp('readonly',s=>s.get(key))
+   const file=await readCopy(key,f.name)
    if(!file||!box.isConnected)throw Error()
    if(preview){
     if(!['image/png','image/jpeg','image/webp','image/gif'].includes(file.type))throw Error()
     const img=node('img','');img.alt=f.name
     img.src=URL.createObjectURL(file);previewUrls.add(img.src)
-    img.onerror=async()=>{await imageFailure(key,'미리보기 실패');say('이미지를 표시할 수 없습니다.')}
+    img.onerror=async()=>{if(!viewingV2)await imageFailure(key,'미리보기 실패');say('이미지를 표시할 수 없습니다.')}
     const zoom=node('button','확대')
     zoom.setAttribute('aria-pressed','false')
     zoom.onclick=()=>{
@@ -458,7 +461,7 @@ function offline(box,m,f){
   if(typeof showSaveFilePicker==='function')button('폴더에 이미지 저장',async()=>{
    try{
     const handle=await showSaveFilePicker({suggestedName:f.name.replace(/[\\/:*?"<>|]/g,'_')})
-    const file=await storeOp('readonly',s=>s.get(key))
+    const file=await readCopy(key,f.name)
     if(!file)throw Error()
     const writer=await handle.createWritable()
     try{await writer.write(file);await writer.close()}
@@ -468,7 +471,7 @@ function offline(box,m,f){
   })
  }
  button('사본 내려받기',()=>read(false))
- button('사본 삭제',()=>{if(confirm('이 파일의 오프라인 사본을 삭제할까요?'))editCopy(key,null)})
+ if(!viewingV2)button('사본 삭제',()=>{if(confirm('이 파일의 오프라인 사본을 삭제할까요?'))editCopy(key,null)})
 }
 function changed(){
  queueBackup()
@@ -870,6 +873,7 @@ function render(){
     const a=node('a',isImage(f.name)?'Slack 이미지 원본 열기 ↗':'Slack에서 열기 ↗');a.href=link;a.target='_blank';a.rel='noopener noreferrer';box.append(a)
    }
    offline(box,m,f)
+   if(viewingV2)continue
    const remove=node('button','목록에서 제외')
    remove.onclick=()=>{
     if(!demo&&m.files.some(x=>x.name===f.name&&x.url===f.url&&localCopies.has(fileKey(m,x)))){
@@ -882,7 +886,11 @@ function render(){
   }
   const star=add('button',m.starred?'★ 즐겨찾기 해제':'☆ 즐겨찾기')
   star.className='star';star.setAttribute('aria-pressed',String(!!m.starred))
-  star.onclick=()=>{m.starred=!m.starred;changed()}
+  if(viewingV2){
+   star.disabled=true
+   star.hidden=!m.starred
+   star.textContent='★ 즐겨찾기'
+  }else star.onclick=()=>{m.starred=!m.starred;changed()}
   const children=replies.get(m.url)
   if(grouped&&!nested&&children){
    const open=expanded.has(m.url)
@@ -1218,7 +1226,45 @@ action('forget',async()=>{
  }catch{say('삭제하지 못했습니다. 브라우저 권한을 확인하세요.')}
 })
 reset()
-const ready=initFiles()
+const ready=viewingV2?openSnapshot():initFiles()
+
+async function v2Request(path){
+ const response=await fetch(path,{headers:{'X-SIMC-Viewer':sessionStorage.getItem('viewerKey')||''},cache:'no-store'})
+ if(!response.ok)throw Error('snapshot')
+ return response
+}
+async function readCopy(key,name){
+ if(!viewingV2)return storeOp('readonly',s=>s.get(key))
+ const {index,type}=localCopies.get(key)
+ const response=await v2Request('/copy/'+index)
+ return new File([await response.blob()],name,{type})
+}
+async function openSnapshot(){
+ panel(false)
+ el('manage').hidden=el('imageFailures').hidden=true
+ el('v2Badge').hidden=false
+ el('autoState').hidden=true
+ document.querySelector('aside footer').textContent='내 컴퓨터의 SQLite 보관함'
+ document.querySelector('main > p').hidden=true
+ document.title='SlackInMyCom v2.0 · 읽기 전용'
+ say('SQLite 보관함을 여는 중입니다…')
+ try{
+  if(location.hash){
+   sessionStorage.setItem('viewerKey',location.hash.slice(1))
+   history.replaceState(null,'','/')
+  }
+  const snapshot=await (await v2Request('/snapshot')).json()
+  const archive=new Map()
+  merge(archive,snapshot.messages)
+  snapshot.files.forEach(([key,type],index)=>localCopies.set(key,{index,type}))
+  data=archive
+  reset()
+  say('메시지 '+data.size+'건 · 첨부 원본 '+localCopies.size+'개')
+ }catch{
+  el('list').replaceChildren()
+  say('보관함을 열 수 없습니다. v2.0 실행기에서 새 주소를 열어 주세요.')
+ }
+}
 
 function startSlackSync(){
  const slackPanel=el('slackConnect'), state=el('slackState'), select=el('slackRoom')
