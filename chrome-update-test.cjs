@@ -32,18 +32,21 @@ await p.reload()
 await click('gptStart')
 await p.waitForSelector('#gptBox')
 assert.equal(await p.inputValue('#gptName'),'개발')
-const fs=require('fs'),dir=fs.mkdtempSync(path.join(require('os').tmpdir(),'simc-qa-'))
+const fs=require('fs'),dir=fs.mkdtempSync(path.join(process.env.RUNNER_WORKSPACE||require('os').tmpdir(),'simc-qa-'))
 try{
 // Substitute only the OS chooser. Chrome grants a real temporary directory handle.
 await p.evaluate(()=>{
- window.ondrop=e=>{e.preventDefault();window.folder=e.dataTransfer.items[0].getAsFileSystemHandle()}
+ window.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();window.folder=e.dataTransfer.items[0].getAsFileSystemHandle()},true)
  window.ondragover=e=>e.preventDefault()
  window.showDirectoryPicker=()=>window.folder
 })
 const cdp=await ctx.newCDPSession(p)
 for(const type of ['dragEnter','dragOver','drop'])await cdp.send('Input.dispatchDragEvent',{type,x:10,y:10,data:{items:[],files:[dir],dragOperationsMask:1}})
+const kind=await p.evaluate(async()=> (await window.folder)?.kind)
+assert.equal(kind,'directory','Chrome did not provide a directory handle')
 await click('inboxPick')
-await p.waitForFunction(()=>!!inboxFolder)
+await p.waitForFunction(()=>!!inboxFolder||!!el('gptResult').textContent)
+assert(await p.evaluate(()=>!!inboxFolder),await p.innerText('#gptResult'))
 await p.waitForFunction(async()=>!!await storeOp('readonly',s=>s.get(inboxKey),['archive']))
 await p.reload()
 await click('gptStart')
