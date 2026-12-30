@@ -61,6 +61,22 @@ async function test(){
  }}
  assert.equal((await collectOriginals(sidePlan,folder,()=>true)).size,1)
  assert.equal(await collectOriginals(sidePlan,folder,()=>false),null)
+ // Attachment-only reply with both transport formats and a Slack thread query.
+ const canonical=m.url+'7'
+ const reply={...m,url:canonical+'?thread_ts=1',parentUrl:m.url,body:'[첨부파일]',files:[side,b]}
+ const packet=JSON.stringify({...doc,messages:[reply]})
+ const mixed=preview(packet)
+ assert.equal(mixed.rows[0].url,canonical)
+ assert.equal(mixed.rows[0].parentUrl,m.url)
+ assert.equal(await collectOriginals(mixed.plan,absent,()=>true),null)
+ const linked=await collectOriginals(mixed.plan,folder,()=>true)
+ for(const [index,expected] of ['first','second'].entries()){
+  const key=JSON.stringify([canonical,side.name,'',index])
+  assert.equal(await linked.get(key).text(),expected)
+ }
+ const replay=inboxPreview(packet,ticket,scope,new Map([...base,[canonical,mixed.rows[0]]]))
+ assert.equal(replay.rows.length,0)
+ assert.deepEqual([...replay.plan.parts.keys()],[...mixed.plan.parts.keys()])
  assert.throws(()=>preview(make([{...side,downloadName:'../secret'}])))
  assert.throws(()=>preview(make([{...side,downloadName:'other.pdf'}])))
  assert.equal(preview(make([{name:'missing.pdf'}])).plan.needed.size,1)
