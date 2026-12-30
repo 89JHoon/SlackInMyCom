@@ -59,15 +59,31 @@ await chat.locator('textarea').press('ControlOrMeta+v')
 const prompt=await chat.inputValue('textarea')
 const ticket=await p.evaluate(()=>gptState.ticket)
 assert(prompt.includes(ticket.name))
-const bytes=Buffer.from('test attachment')
+const bytes=Buffer.from('%PDF-test attachment')
+const hash=buf=>require('crypto').createHash('sha256').update(buf).digest('hex')
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8DwnwEEQAwAG/ID/U0/Ov8AAAAASUVORK5CYII=','base64')
 const name='SlackInMyCom-'+ticket.id+'-1.bin'
-fs.writeFileSync(path.join(dir,ticket.name),JSON.stringify({requestId:ticket.id,complete:true,messages:[msg,{...msg,url:msg.url+'2',files:[{name:'테스트.pdf',size:bytes.length,downloadName:name,sha256:require('crypto').createHash('sha256').update(bytes).digest('hex')}]}]}))
+const files=[
+ {name:'테스트.png',size:png.length,dataBase64:png.toString('base64'),sha256:hash(png)},
+ {name:'테스트.pdf',size:bytes.length,downloadName:name,sha256:hash(bytes)}
+]
+const messages=[msg,{...msg,url:msg.url+'2',files}]
+fs.writeFileSync(path.join(dir,ticket.name),JSON.stringify({requestId:ticket.id,complete:true,messages}))
 await chat.close()
 await p.waitForFunction(()=>el('gptResult').textContent.includes('별도 원본'),null,{timeout:10000})
 fs.writeFileSync(path.join(dir,name),bytes)
 await p.waitForSelector('#gptBox',{state:'hidden',timeout:10000})
-console.log('PASS automatic',await p.evaluate(()=>[data.size,localCopies.size]))
-assert.deepEqual(await p.evaluate(()=>[data.size,localCopies.size]),[2,1])
+assert.deepEqual(await p.evaluate(()=>[data.size,localCopies.size]),[2,2])
+await p.reload()
+const restored=await p.evaluate(async url=>{
+ await ready
+ await el('restore').onclick()
+ const row=data.get(url)
+ const hashes=await Promise.all(row.files.map(f=>readCopy(fileKey(row,f),f.name).then(digest)))
+ return [data.size,localCopies.size,...hashes]
+},messages[1].url)
+assert.deepEqual(restored,[2,2,hash(png),hash(bytes)])
+console.log('PASS reload and original digests')
 }finally{fs.rmSync(dir,{recursive:true,force:true})}
 }finally{await b.close()}
 })()
