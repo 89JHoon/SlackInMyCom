@@ -40,6 +40,53 @@ el('gptRaw').value=JSON.stringify([nextMsg])
 el('gptRaw').oninput()
 assert(el('gptApply').disabled)
 dialog.close()
+let availableFile,reads=0
+const autoFolder={name:'가상 결과',getFileHandle:async name=>{
+ if(name!==availableFile?.name)throw new DOMException('missing','NotFoundError')
+ reads++
+ return {getFile:async()=>availableFile}
+}}
+showDirectoryPicker=async options=>{assert.equal(options.mode,'read');return autoFolder}
+await el('gptStart').onclick()
+await el('inboxPick').onclick()
+const autoState=gptState
+assert(el('gptText').value.includes(autoState.ticket.name))
+const lastMsg={...nextMsg,url:nextMsg.url+'9',body:'자동 저장됨'}
+const makeResult=(complete=true)=>new File([JSON.stringify({requestId:autoState.ticket.id,complete,messages:[first,lastMsg]})],autoState.ticket.name)
+await startInbox()
+const autoJob=autoState.job
+availableFile=makeResult(false)
+await scanInbox(autoState,autoJob)
+await scanInbox(autoState,autoJob)
+assert.equal(JSON.parse(saved).length,2)
+assert(el('gptResult').textContent.includes('보류'))
+availableFile=makeResult()
+await scanInbox(autoState,autoJob)
+assert.equal(JSON.parse(saved).length,2)
+await Promise.all([scanInbox(autoState,autoJob),scanInbox(autoState,autoJob)])
+assert.equal(autoState.job,null)
+assert.equal(JSON.parse(saved).length,3)
+assert.equal(data.get(lastMsg.url).body,'자동 저장됨')
+assert(!dialog.open)
+await el('gptStart').onclick()
+const cancelled=gptState
+await startInbox()
+const oldJob=cancelled.job
+el('gptFrom').oninput()
+assert.equal(cancelled.job,null)
+assert.notEqual(cancelled.ticket.name,oldJob.ticket.name)
+await startInbox()
+const closedJob=cancelled.job
+dialog.close()
+assert.equal(cancelled.job,null)
+const before=reads
+await scanInbox(cancelled,closedJob)
+assert.equal(reads,before)
+await el('gptStart').onclick()
+await el('inboxOff').onclick()
+assert(!gptState.ticket&&!inboxFolder)
+dialog.close()
+showDirectoryPicker=undefined
 data.clear();saved=null;reset()
 el('sample').onclick();assert.equal(data.size,4)
 el('channel').value='개발';el('q').value='발표';render();assert(el('count').textContent.includes('1건 /'))

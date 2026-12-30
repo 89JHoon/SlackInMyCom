@@ -223,16 +223,19 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 <p>동료에게는 대화 파일을 제외하고 HTML 파일만 전달하세요.</p></main>
 <dialog id="gptBox" aria-labelledby="gptTitle">
 <div class="row"><h2 id="gptTitle">GPT로 업데이트</h2><button id="gptClose" style="margin-left:auto">닫기</button></div>
-<p>기존 ChatGPT의 Slack 연결을 사용합니다. 요청을 직접 보내고 결과를 이 창에 가져오세요.</p>
+<p>기존 ChatGPT의 Slack 연결을 사용합니다. 자동 저장을 켜려면 요청을 복사하기 전에 결과를 받을 폴더를 선택하세요.</p>
 <strong>1　대화와 기간 선택</strong>
 <div class="row"><label>종류<select id="gptKind"><option value="channel">채널</option><option value="dm">개인 DM</option><option value="group">단체 DM</option></select></label>
 <label style="flex:2">대화 이름 또는 ID<input id="gptName" list="gptKnown" autocomplete="off" maxlength="120"><datalist id="gptKnown"></datalist></label></div>
 <div class="row"><label>시작일<input id="gptFrom" type="date"></label><label>종료일<input id="gptTo" type="date"></label></div>
 <small id="gptHint"></small>
+<div style="background:#eff7f5;padding:8px 12px;border-radius:10px">
+<div class="row"><button id="inboxPick">자동 저장 폴더 선택</button><button id="inboxReuse" hidden></button><button id="inboxOff" hidden>연결 해제</button></div>
+<small id="inboxNote" role="status"></small></div>
 <div class="row"><button id="gptGo">요청 복사하고 ChatGPT 열기 ↗</button><button id="gptSee">요청문 보기</button></div>
 <textarea id="gptText" aria-label="복사할 요청문" readonly hidden></textarea>
 <div id="gptSent" role="status"></div>
-<hr><strong>2　ChatGPT 결과 가져오기</strong>
+<hr><strong>2　결과를 직접 가져오려면</strong>
 <div class="row"><button id="gptChoose">결과 파일 선택</button><input id="gptFile" type="file" accept=".json,application/json" hidden>
 <button id="gptPaste">직접 붙여넣기</button></div>
 <textarea id="gptRaw" aria-label="ChatGPT 결과" placeholder="ChatGPT의 코드 복사 버튼으로 복사한 내용을 붙여넣으세요." hidden></textarea>
@@ -333,6 +336,7 @@ async function inboxRead(job){
   file=await handle.getFile()
  }catch(error){
   if(error.name==='NotFoundError'||error.name==='NotReadableError'){
+   job.checked=null
    job.stamp=null
    return null
   }
@@ -1386,6 +1390,103 @@ let v2Busy=false
 const ready=viewingV2?openSnapshot():initFiles()
 
 let gptState=null
+let inboxFolder=null,rememberedInbox=null
+const inboxKey='SlackInMyCom.GPT.folder'
+function stopInbox(state=gptState){
+ if(!state?.job)return
+ clearTimeout(state.job.timer)
+ state.job=null
+ inboxLabel()
+}
+function inboxLabel(){
+ const job=gptState?.job
+ const supported=typeof showDirectoryPicker==='function'
+ el('inboxPick').hidden=!supported
+ el('inboxOff').hidden=!inboxFolder&&!rememberedInbox
+ el('inboxReuse').hidden=!rememberedInbox||!!inboxFolder
+ el('inboxReuse').textContent='다시 연결 · '+(rememberedInbox?.name||'')
+ el('inboxPick').textContent=inboxFolder?'폴더 변경':'자동 저장 폴더 선택'
+ el('inboxNote').textContent=!supported?'폴더 자동 감지를 지원하지 않습니다. 아래에서 결과를 직접 가져오세요.':
+  job?'대기 중 · '+inboxFolder.name+' 폴더에 '+job.ticket.name+' 파일을 받으세요. 이름을 변경하지 말고 이 창을 열어 두세요.':
+  inboxFolder?'자동 저장 켜짐 · '+inboxFolder.name+' · 요청 복사 후 이 창을 열어 두세요.':
+  '결과를 내려받을 폴더를 고르면 이번 요청에 맞는 파일을 찾아 별도 확인 없이 저장합니다.'
+}
+async function rememberInbox(handle){
+ if(!fileDB)return
+ try{
+  await storeOp('readwrite',store=>handle?store.put(handle,inboxKey):store.delete(inboxKey),['archive'])
+ }catch{} // Some browsers only allow handles for the current tab.
+}
+async function connectInbox(reuse){
+ const state=gptState
+ if(!state||state.busy)return
+ try{
+  const folder=reuse?rememberedInbox:await showDirectoryPicker({id:'simc-results',mode:'read'})
+  if(reuse&&await folder.requestPermission({mode:'read'})!=='granted')throw Error()
+  if(gptState!==state||state.busy)return
+  inboxFolder=folder
+  rememberedInbox=folder
+  gptChange(false)
+  await rememberInbox(folder)
+ }catch(error){
+  if(error.name!=='AbortError')gptStatus('폴더를 열지 못했습니다. 전용 하위 폴더를 선택하거나 결과 파일을 직접 여세요.',true)
+ }
+}
+action('inboxPick',()=>connectInbox(false))
+action('inboxReuse',()=>connectInbox(true))
+action('inboxOff',()=>{
+ stopInbox()
+ inboxFolder=rememberedInbox=null
+ gptChange(false)
+ return rememberInbox(null)
+})
+function startInbox(){
+ const state=gptState
+ if(!state?.ticket||!inboxFolder||state.busy||!gptScope().valid)return
+ stopInbox()
+ state.version++
+ state.preview=null
+ el('gptApply').disabled=true
+ el('gptRaw').hidden=true
+ gptStatus('')
+ const job={ticket:state.ticket,folder:inboxFolder,scope:gptScope()}
+ state.job=job
+ inboxLabel()
+ return scanInbox(state,job)
+}
+async function scanInbox(state,job){
+ const active=()=>gptState===state&&state.job===job&&!state.busy&&el('gptBox').open
+ if(!active()||job.reading)return
+ clearTimeout(job.timer)
+ job.reading=true
+ try{
+  let text
+  try{text=await inboxRead(job)}catch(error){
+   if(!active())return
+   stopInbox()
+   gptStatus(error.message.includes('32 MiB')?error.message:'폴더 읽기가 중단됐습니다. 다시 연결하거나 결과 파일을 선택하세요.',true)
+   return
+  }
+  if(!active()||text===null)return
+  let preview
+  try{preview=inboxPreview(text,job.ticket,job.scope,state.base)}
+  catch(error){gptStatus('자동 저장 보류 · '+error.message,true);return}
+  stopInbox()
+  if(!preview.rows.length){
+   gptStatus('추가할 새 메시지가 없습니다. 중복 '+preview.skipped+'건 · 보관함은 그대로입니다.')
+   return
+  }
+  state.preview=preview
+  await applyGpt()
+ }finally{
+  job.reading=false
+  if(active())job.timer=setTimeout(()=>scanInbox(state,job),2000)
+ }
+}
+if(typeof window!=='undefined')window.addEventListener('focus',()=>{
+ if(gptState?.job)scanInbox(gptState,gptState.job)
+})
+
 function gptStatus(text,error=false){
  el('gptResult').textContent=text
  el('gptResult').style.color=error?'#a52b31':'#006958'
@@ -1400,6 +1501,8 @@ function gptScope(){
 function gptChange(suggest){
  const state=gptState
  if(!state)return
+ stopInbox(state)
+ inboxLabel()
  state.version++
  state.preview=null
  el('gptApply').disabled=true
@@ -1416,7 +1519,8 @@ function gptChange(suggest){
  el('gptHint').textContent=!valid?'대화 이름과 오늘까지의 날짜를 확인하세요.':
   (latest?'마지막 보관일 '+latest:'첫 요청은 최근 7일을 추천합니다.')+' · 한국 시간 기준'+(ref?' · 기존 원문 링크 1개 포함':'')
  el('gptGo').disabled=el('gptSee').disabled=el('gptChoose').disabled=el('gptPaste').disabled=!valid
- el('gptText').value=valid?gptPrompt(key,from,to,ref):''
+ state.ticket=valid&&inboxFolder?inboxTicket():null
+ el('gptText').value=valid?gptPrompt(key,from,to,ref,state.ticket):''
 }
 function gptKindChanged(name=''){
  const kind=el('gptKind').value,settings=collectorKinds[kind]
@@ -1429,6 +1533,9 @@ action('gptStart',async()=>{
  try{
   await ready
   if(viewingV2&&v2Busy)return say('저장이 끝난 후 다시 시도하세요.')
+  if(!inboxFolder&&fileDB&&typeof showDirectoryPicker==='function'){
+   try{rememberedInbox=await storeOp('readonly',s=>s.get(inboxKey),['archive'])}catch{}
+  }
   const previous=viewingV2?null:await savedArchive()
   const base=new Map()
   if(previous?.raw)merge(base,JSON.parse(previous.raw))
@@ -1456,6 +1563,7 @@ el('gptName').oninput=()=>gptChange(true)
 el('gptFrom').oninput=el('gptTo').oninput=()=>gptChange(false)
 action('gptClose',()=>el('gptBox').close())
 el('gptBox').onclose=()=>{
+ stopInbox()
  gptState=null
  for(const id of ['gptRaw','gptText','gptName'])el(id).value=''
 }
@@ -1467,11 +1575,15 @@ action('gptSee',()=>{
 action('gptGo',async()=>{
  const t=el('gptText'),notice=el('gptSent')
  if(!t.value)return
+ startInbox()
  let copy
  try{copy=navigator.clipboard.writeText(t.value)}catch{}
  if(copy){
   window.open('https://chatgpt.com/','_blank','noopener,noreferrer')
-  try{await copy;notice.textContent='복사했습니다. ChatGPT에 붙여넣고 전송한 뒤 이 창으로 돌아오세요.'}
+  try{
+   await copy
+   notice.textContent=gptState?.job?'ChatGPT에 붙여넣고 전송한 뒤 선택한 폴더에 결과를 다운로드하세요.':'복사했습니다. ChatGPT에 붙여넣고 전송한 뒤 이 창으로 돌아오세요.'
+  }
   catch{copy=null}
  }
  if(!copy){
@@ -1494,15 +1606,16 @@ function gptCheck(text){
   gptStatus(key+' · 새 메시지 '+rows.length+'건 · 중복 '+skipped+'건 · 첨부 '+copies+'개'+
    (legacy?'\n조회 완료 표시가 없습니다. 전체 기간이 맞는지 확인하세요.':'')+
    (!rows.length?'\n추가할 메시지가 없습니다.':''))
-  state.preview={key,from,to,rows,copies}
+  state.preview={key,from,to,rows,copies,skipped}
   el('gptApply').disabled=!rows.length
  }catch(error){gptStatus(error.message,true)}
 }
-action('gptChoose',()=>el('gptFile').click())
+action('gptChoose',()=>{stopInbox();el('gptFile').click()})
 el('gptFile').onchange=async()=>{
  const input=el('gptFile'),file=input.files[0]
  input.value=''
  if(!file)return
+ stopInbox()
  const state=gptState,version=++state.version
  el('gptRaw').hidden=true
  el('gptApply').disabled=true
@@ -1514,6 +1627,7 @@ el('gptFile').onchange=async()=>{
  }catch{gptStatus('파일을 읽지 못했습니다. 다시 선택하세요.',true)}
 }
 action('gptPaste',()=>{
+ stopInbox()
  gptState.version++
  gptState.preview=null
  el('gptApply').disabled=true
@@ -1531,11 +1645,12 @@ el('gptBox').onpaste=event=>{
  el('gptRaw').value=text
  el('gptRaw').oninput()
 }
-el('gptRaw').oninput=()=>{gptState.version++;gptCheck(el('gptRaw').value)}
-action('gptApply',async()=>{
+el('gptRaw').oninput=()=>{stopInbox();gptState.version++;gptCheck(el('gptRaw').value)}
+action('gptApply',applyGpt)
+async function applyGpt(){
  const state=gptState,preview=state?.preview
  if(!preview?.rows.length||state.busy)return
- const {key,from,to,rows,copies}=preview
+ const {key,from,to,rows,copies,skipped}=preview
  const scope=gptScope()
  if(!scope.valid||scope.key!==key||scope.from!==from||scope.to!==to)return gptChange(false)
  const dialog=el('gptBox')
@@ -1561,10 +1676,10 @@ action('gptApply',async()=>{
   el('channel').value=rows[0].channel
   showRecent()
   dialog.close()
-  say(key+' · 새 메시지 '+added+'건 저장 완료'+(copies?' · '+(viewingV2?'첨부 원본 추가':'메시지의 PC 파일 연결')+'에서 원본을 선택하세요.':''))
+  say(key+' · 새 메시지 '+added+'건 저장 완료 · 중복 '+(skipped+rows.length-added)+'건'+(copies?' · '+(viewingV2?'첨부 원본 추가':'메시지의 PC 파일 연결')+'에서 원본을 선택하세요.':''))
  }catch{gptStatus('저장 여부를 확인하지 못했습니다. 창을 닫고 보관함을 다시 열어 확인하세요.',true)}
  finally{state.busy=false;dialog.inert=false;dialog.oncancel=null}
-})
+}
 async function v2Request(path,body){
  const headers={'X-SIMC-Viewer':sessionStorage.getItem('viewerKey')||''}
  if(body)headers['Content-Type']=body instanceof Blob?'application/octet-stream':'application/json'
