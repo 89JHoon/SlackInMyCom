@@ -9,8 +9,11 @@ import re
 import secrets
 import sqlite3
 import webbrowser
+import unicodedata
+import tempfile
+import shutil
 
-from archive_v2 import location, run, check
+from archive_v2 import location, run, check, BLOCK, storage_key, verified_parts
 from slack_connect import Handler, HTML
 
 
@@ -21,19 +24,25 @@ class Viewer(Handler):
                 and secrets.compare_digest(token, self.server.token))
 
     def do_POST(self):
-        if self.path not in ("/messages", "/favorite"):
+        if self.path not in ("/messages", "/favorite", "/attach"):
             return self.reply(405)
         if not self.authorized() or self.headers.get("Origin") != "http://" + self.server.address:
             return self.reply(403)
-        if self.headers.get_content_type() != "application/json":
+        upload = self.path == "/attach"
+        if self.headers.get_content_type() != ("application/octet-stream" if upload else "application/json"):
             return self.reply(415)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 32 * 1024**2:
+            if not 0 < size <= (65 if upload else 32) * 1024**2:
                 return self.reply(413)
             raw = self.rfile.read(size)
             check(len(raw) == size)
-            result = save(self.server.db, self.path, json.loads(raw.decode("utf-8-sig")))
+            if upload:
+                info, content = raw.split(b"\n", 1)
+                check(len(info) <= 1024**2)
+                result = attach(self.server.db, json.loads(info), content)
+            else:
+                result = save(self.server.db, self.path, json.loads(raw.decode("utf-8-sig")))
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError):
             return self.reply(400)
         except sqlite3.Error:
@@ -53,33 +62,56 @@ class Viewer(Handler):
         if not self.authorized():
             return self.reply(403)
         try:
-            if self.path == "/snapshot":
-                rows = self.server.db.execute("SELECT raw FROM messages ORDER BY rowid")
-                messages = [json.loads(row[0]) for row in rows]
-                return self.json_reply(dict(messages=messages, files=[
-                    [entry["key"], entry["type"]] for entry in self.server.entries]))
+            db = self.server.db
+            if self.path == "/backup":
+                with tempfile.TemporaryDirectory() as folder:
+                    path = Path(folder) / "backup.simc"
+                    run("export", path, self.server.database)
+                    with path.open("rb") as src:
+                        self.send_response(200)
+                        self.send_header("Content-Length", str(path.stat().st_size))
+                        self.send_header("Content-Type", "application/octet-stream")
+                        self.send_header("Cache-Control", "no-store")
+                        self.send_header("Content-Disposition", "attachment")
+                        self.end_headers()
+                        return shutil.copyfileobj(src, self.wfile)
+            if self.path in ("/snapshot", "/audit"):
+                source = read_source(db)
+                if self.path == "/snapshot":
+                    return self.json_reply(dict(messages=source["messages"], files=[
+                        [entry["key"], entry["type"]] for entry in source["entries"]]))
+                damaged = []
+                for entry in source["entries"]:
+                    try:
+                        for _ in verified_parts(db, entry):
+                            pass
+                    except ValueError:
+                        damaged.append(entry["key"])
+                return self.json_reply(dict(damaged=damaged))
             match = re.fullmatch(r"/copy/([0-9]{1,9})", self.path)
-            if not match or int(match[1]) >= len(self.server.entries):
+            if not match:
                 return self.reply(404)
-            entry = self.server.entries[int(match[1])]
-            rows = self.server.db.execute(
-                "SELECT content FROM chunks WHERE file_key=? ORDER BY seq", (entry["key"],))
-            parts = []
-            for (part,), digest in zip(rows, entry["hashes"]):
-                check(hashlib.sha256(part).hexdigest() == digest)
-                parts.append(part)
-            check(len(parts) == len(entry["hashes"]) and sum(map(len, parts)) == entry["size"])
-            self.reply(200, b"".join(parts), "application/octet-stream", Content_Disposition="attachment")
-        except (sqlite3.Error, ValueError, KeyError, TypeError):
+            entries = manifest(db)["entries"]
+            if int(match[1]) >= len(entries):
+                return self.reply(404)
+            entry = entries[int(match[1])]
+            self.reply(200, b"".join(verified_parts(db, entry)), "application/octet-stream",
+                       Content_Disposition="attachment")
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
             self.reply(500)
 
 
-def read_source(db):
+def manifest(db):
     check(db.execute("PRAGMA user_version").fetchone() == (2,))
     header, meta = db.execute("SELECT header,metadata FROM source").fetchone()
     check(header == f"SIMC1 {len(meta)} {hashlib.sha256(meta).hexdigest()}\n".encode())
     source = json.loads(meta)
     check(source["messages"])
+    return source
+
+
+def read_source(db):
+    source = manifest(db)
     rows = db.execute("SELECT url,raw FROM messages ORDER BY rowid")
     for expected in source["messages"]:
         row = rows.fetchone()
@@ -128,22 +160,85 @@ def save(db, route, payload):
             result = {"added": added, "skipped": len(payload) - added}
             if not added:
                 return result
-        meta = encode(source).encode()
-        check(len(meta) <= 256 * 1024**2)
-        header = f"SIMC1 {len(meta)} {hashlib.sha256(meta).hexdigest()}\n".encode()
-        db.execute("UPDATE source SET header=?, metadata=?", (header, meta))
+        update_manifest(db, source)
         return result
+
+
+def update_manifest(db, source):
+    meta = encode(source).encode()
+    check(len(meta) <= 256 * 1024**2)
+    header = f"SIMC1 {len(meta)} {hashlib.sha256(meta).hexdigest()}\n".encode()
+    db.execute("UPDATE source SET header=?, metadata=?", (header, meta))
+
+
+def attach(db, info, content):
+    key, name = info["key"], info["name"]
+    url, expected, link, index = json.loads(key)
+    check(isinstance(name, str) and isinstance(expected, str) and type(index) is int)
+    check(unicodedata.normalize("NFC", name) == unicodedata.normalize("NFC", expected))
+    check(key == encode([url, expected, link, index]))
+    check(0 < len(content) <= 64 * 1024**2 and len(content) == info["size"])
+    check(hashlib.sha256(content).hexdigest() == info["digest"])
+    hashes = [hashlib.sha256(content[i:i+BLOCK]).hexdigest() for i in range(0, len(content), BLOCK)]
+    mime = "application/octet-stream"
+    for signature, kind in [(b"\x89PNG\r\n\x1a\n", "png"), (b"\xff\xd8\xff", "jpeg"),
+                            (b"GIF87a", "gif"), (b"GIF89a", "gif")]:
+        if content.startswith(signature):
+            mime = "image/" + kind
+    if content.startswith(b"RIFF") and content[8:12] == b"WEBP":
+        mime = "image/webp"
+    if re.search(r"\.(png|jpe?g|gif|webp)$", name, re.I):
+        check(mime.startswith("image/"))
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        source = read_source(db)
+        message = next((m for m in source["messages"] if m["url"] == url), None)
+        check(message and 0 <= index < sum(f["name"] == expected and (f.get("url") or "") == link
+                                         for f in message.get("files", [])))
+        entries = source["entries"]
+        previous = next((e for e in entries if e["key"] == key), None)
+        original = key
+        state = "stored"
+        if previous:
+            if previous["hashes"] != hashes or previous["size"] != len(content):
+                return {"state": "conflict"}
+            try:
+                for _ in verified_parts(db, previous):
+                    pass
+                return {"state": "existing"}
+            except ValueError:
+                original = storage_key(db, key)
+                db.execute("DELETE FROM chunks WHERE file_key=?", (original,))
+                state = "repaired"
+        else:
+            same = next((e for e in entries if e["hashes"] == hashes and e["size"] == len(content)), None)
+            if same:
+                for _ in verified_parts(db, same):
+                    pass
+                original = storage_key(db, same["key"])
+                db.execute("CREATE TABLE IF NOT EXISTS copy_refs(file_key TEXT PRIMARY KEY, original TEXT)")
+                db.execute("INSERT INTO copy_refs VALUES (?,?)", (key, original))
+                state = "shared"
+            entries.append(dict(key=key, size=len(content), type=mime, hashes=hashes))
+            update_manifest(db, source)
+        if state != "shared":
+            db.executemany("INSERT INTO chunks(file_key,content) VALUES (?,?)",
+                           ((original, content[i:i+BLOCK]) for i in range(0, len(content), BLOCK)))
+        for _ in verified_parts(db, previous or entries[-1]):
+            pass
+        return {"state": state}
 
 
 def viewer(db):
     with db:
         db.execute("BEGIN")
-        source = read_source(db)
+        read_source(db)
+        db.execute("CREATE INDEX IF NOT EXISTS chunks_by_file ON chunks(file_key,seq)")
     server = HTTPServer(("127.0.0.1", 0), Viewer)
     server.address = "127.0.0.1:%d" % server.server_port
     server.token = secrets.token_urlsafe(32)
     server.db = db
-    server.entries = source["entries"]
+    server.database = Path(db.execute("PRAGMA database_list").fetchone()[2])
     return server
 
 

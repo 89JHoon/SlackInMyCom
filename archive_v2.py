@@ -87,6 +87,27 @@ def inspect_bundle(src, db=None):
     return len(seen), len(entries), len(refs)
 
 
+def storage_key(db, key):
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='copy_refs'").fetchone():
+        row = db.execute("SELECT original FROM copy_refs WHERE file_key=?", (key,)).fetchone()
+        if row:
+            return row[0]
+    return key
+
+
+def verified_parts(db, entry):
+    key = storage_key(db, entry["key"])
+    rows = db.execute("SELECT content FROM chunks WHERE file_key=? ORDER BY seq", (key,))
+    remaining = entry["size"]
+    for digest in entry["hashes"]:
+        row = rows.fetchone()
+        check(row and len(row[0]) == min(BLOCK, remaining))
+        check(hashlib.sha256(row[0]).hexdigest() == digest)
+        remaining -= len(row[0])
+        yield row[0]
+    check(remaining == 0 and rows.fetchone() is None)
+
+
 def run(action, path, database):
     if action == "verify":
         with path.open("rb") as src:
@@ -107,14 +128,16 @@ def run(action, path, database):
                 check(db.execute("PRAGMA integrity_check").fetchone() == ("ok",))
         else:
             with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+                db.execute("BEGIN")
                 check(db.execute("PRAGMA user_version").fetchone() == (2,))
                 header, meta = db.execute("SELECT header, metadata FROM source").fetchone()
                 tmp.touch(mode=0o600)
                 with tmp.open("wb") as out:
                     out.write(header)
                     out.write(meta)
-                    for row in db.execute("SELECT content FROM chunks ORDER BY seq"):
-                        out.write(row[0])
+                    for entry in json.loads(meta)["entries"]:
+                        for part in verified_parts(db, entry):
+                            out.write(part)
             with tmp.open("rb") as src:
                 result = inspect_bundle(src)
         os.link(tmp, dest)
