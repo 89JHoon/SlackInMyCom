@@ -159,6 +159,26 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
  #gptBox .row,#gptBox p,#gptBox hr{margin:5px 0}
  #gptBox button,#gptBox input,#gptBox select{padding:6px 10px;min-height:34px}
 }
+[hidden]{display:none!important}
+#manage{margin-left:0;background:white;color:#49365d}
+#gptStart{margin-left:auto}
+#q{flex:1;max-width:none;min-width:145px}
+#status:not(:empty){background:#edf8f4;color:#164f44;border-radius:9px;padding:8px 13px;margin-bottom:0}
+#welcome{margin:clamp(20px,8vh,86px) auto;max-width:660px;padding:clamp(22px,5vw,54px);border:1px solid #dedee9;background:linear-gradient(135deg,#f4f2fc,#f0fbf7);border-radius:22px}
+#welcome small,.step{color:#006958;font-weight:700}
+#welcome h2{font-size:clamp(21px,3vw,30px);margin:10px 0;letter-spacing:-.04em}
+#welcome p{margin-bottom:24px}
+#beginUpdate,#openSaved{background:#006958;color:white;border-color:#006958}
+#openSaved:not([hidden])+#beginUpdate{background:white;color:#006958}
+#rangeOptions{margin:6px 0;padding:8px 12px;font-size:13px;background:#f3f2f9}
+#rangeOptions summary{color:#433359}
+#folderControls{margin:8px 0 14px;border-bottom:1px solid #e5e3ed;padding-bottom:6px}
+#inboxPick,#gptSee,#gptPaste{font-size:13px;background:white;color:#006958}
+#gptGo{flex:1}
+#dropArea{border:1px dashed #8cb7af;background:#f0faf7;padding:12px 16px;border-radius:12px;margin-top:12px}
+#gptWhere,#gptHint,#inboxNote{color:#625f75}
+#gptApply:disabled{display:none}
+#gptResult:not(:empty){padding:10px 0;font-weight:600}
 </style>
 <aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="dashboard">대시보드</button><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button><button id="imageFailures">이미지 수집 실패</button></div><h2>내 대화</h2><nav id="channels" aria-label="대화 목록">
 <div id="allConversations"></div>
@@ -175,7 +195,8 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 <div id="groupDMList" class="group-body"></div>
 </div>
 </nav><footer>개인 보관함<br>이 브라우저에서만 사용</footer></aside>
-<main><div id="tools"><div id="heading"><h1 id="title">전체 대화</h1><div id="count"></div><small id="v2Badge" hidden style="margin-left:auto;color:#006958;font-weight:700">v2.0 · SQLite</small><button id="gptStart">GPT로 업데이트</button><button id="v2Add" hidden>JSON 메시지 추가</button><input type="file" hidden id="v2Input" accept=".json,application/json"><button id="latest" hidden>최신 ↓</button><button id="manage" aria-expanded="true" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><select id="author" aria-label="작성자"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
+<main><div id="tools"><div id="heading"><h1 id="title">전체 대화</h1><div id="count"></div><small id="v2Badge" hidden style="margin-left:auto;color:#006958;font-weight:700">v2.0 · SQLite</small><button id="gptStart">슬랙 업데이트</button><button id="v2Add" hidden>JSON 메시지 추가</button><input type="file" hidden id="v2Input" accept=".json,application/json"><button id="latest" hidden>최신 ↓</button><button id="manage" aria-expanded="false" aria-controls="drawer">파일 · 보관함</button></div><div class="row"><select id="channel" aria-label="채널"></select><input id="q" type="search" placeholder="작성자 · 본문 · 파일명 검색" aria-label="검색"><button id="toggleFilters" aria-controls="filters" aria-expanded="false">검색 필터</button></div><div class="row" id="filters" hidden><select id="author" aria-label="작성자"></select><label>시작 <input type="date" id="start"></label><label>종료 <input type="date" id="end"></label><button id="reset">필터 초기화</button></div>
+<div id="status" role="status"></div>
 <div id="v2Files" hidden>
 <div class="row"><button id="attachMany">첨부 원본 추가</button><input id="attachPicker" hidden multiple type="file">
 <button id="audit">파일 검사</button><button id="v2Backup">전체 백업</button><small id="fileCounts"></small></div>
@@ -186,7 +207,13 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 <div id="fileReport" role="status" style="max-height:100px;overflow:auto;white-space:pre-wrap;font-size:13px;color:#503963"></div></div>
 <div id="matchNav" hidden><button id="prevHit" title="Enter">↑ 이전</button><button id="nextHit" title="Shift + Enter">↓ 다음</button><span id="hitNo" aria-live="polite"></span></div>
 </div>
-<div id="drawer"><section><h2>필요한 대화를 내 컴퓨터에서 찾아보세요</h2>
+<section id="welcome">
+<small id="savedTime">SlackInMyCom　 /　개인 보관함</small>
+<h2>어떤 대화를 가져올까요?</h2>
+<p>ChatGPT에 연결된 Slack에서 필요한 대화만 가져오세요.<br>한 번 저장하면 다음부터는 이 컴퓨터에서 바로 검색할 수 있어요.</p>
+<div class="row"><button id="openSaved" hidden>보관함 열기</button><button id="beginUpdate">슬랙 업데이트</button><button id="trySample">샘플로 연습</button></div>
+</section>
+<div id="drawer" hidden><section><h2>필요한 대화를 내 컴퓨터에서 찾아보세요</h2>
 <p>처음이라면 샘플로 연습해 보세요. 이전 기록에 이어서 받으려면 아래 보관함을 먼저 열고 채널을 선택하세요.</p>
 <div class="row"><button id="sample">샘플로 연습</button><button id="save" disabled>합친 파일 저장</button><button id="clear">화면 비우기</button></div>
 <div id="slackConnect" hidden>
@@ -223,28 +250,30 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 <small>개인 PC에서 직접 만든 백업만 복원하세요. 백업 파일은 암호화되지 않습니다.</small><hr><strong>폴더 자동 백업</strong>
 <p>실제 목록을 열고 개인 폴더를 선택하세요. 지금 한 번, 이후 변경이 멈춘 지 3초 뒤에 전체 백업을 새 파일로 저장합니다. 이전 파일은 직접 정리하세요. 창을 닫거나 새로고침하면 다시 켜야 합니다.</p>
 <div class="row"><button id="autoStart">폴더 선택하고 켜기</button><button id="autoNow">지금 백업</button><button id="autoStop">자동 백업 끄기</button></div></details></div>
-<div id="autoState" role="status" style="font-size:13px;color:#4f4670;padding-top:8px"></div><div id="status" role="status"></div>
+<div id="autoState" hidden role="status" style="font-size:13px;color:#4f4670;padding-top:8px"></div>
 <button id="more" hidden>이전 메시지 50건 더 보기</button><div id="list"></div>
-<p>동료에게는 대화 파일을 제외하고 HTML 파일만 전달하세요.</p></main>
+</main>
 <dialog id="gptBox" aria-labelledby="gptTitle">
-<div class="row"><h2 id="gptTitle">GPT로 업데이트</h2><button id="gptClose" style="margin-left:auto">닫기</button></div>
-<p>기존 ChatGPT의 Slack 연결을 사용합니다. 아래에서 요청을 복사한 뒤 ChatGPT에 붙여넣고 전송하세요.</p>
-<strong>1　대화와 기간 선택</strong>
+<div class="row"><h2 id="gptTitle">슬랙 업데이트</h2><button id="gptClose" style="margin-left:auto">닫기</button></div>
+<strong class="step">1　대화 선택</strong>
 <div class="row"><label>종류<select id="gptKind"><option value="channel">채널</option><option value="dm">개인 DM</option><option value="group">단체 DM</option></select></label>
 <label style="flex:2">대화 이름 또는 ID<input id="gptName" list="gptKnown" autocomplete="off" maxlength="120"><datalist id="gptKnown"></datalist></label></div>
+<details id="rangeOptions"><summary id="rangeLabel">기간과 첨부 설정</summary>
+<div class="row"><button id="oneDay">오늘</button><button id="oneWeek">최근 7일</button></div>
 <div class="row"><label>시작일<input id="gptFrom" type="date"></label><label>종료일<input id="gptTo" type="date"></label></div>
+<label><input id="linksOnly" type="checkbox" style="display:inline;width:auto;min-height:0"> 원본 다운로드 건너뛰기 · 파일명과 링크만 요청</label></details>
 <small id="gptHint"></small>
-<label><input id="linksOnly" type="checkbox" style="display:inline;width:auto;min-height:0"> 원본 다운로드 건너뛰기 · 파일명과 링크만 요청</label>
-<div style="background:#eff7f5;padding:8px 12px;border-radius:10px">
+<div id="folderControls">
 <div class="row"><button id="inboxPick">자동 저장 폴더 선택</button><button id="inboxReuse" hidden></button><button id="inboxOff" hidden>연결 해제</button></div>
 <small id="inboxNote" role="status"></small></div>
+<strong class="step">2　ChatGPT에 붙여넣고 전송</strong>
 <div class="row"><button id="gptGo">요청 복사하고 ChatGPT 열기 ↗</button><button id="gptSee">요청문 보기</button></div>
 <textarea id="gptText" aria-label="복사할 요청문" readonly hidden></textarea>
 <div id="gptSent" role="status"></div>
-<hr><strong id="resultStep">2　결과 파일을 이 창에 끌어 놓거나 선택하세요</strong>
-<small>JSON과 함께 받은 .bin 파일도 모두 가져오세요. 내용을 확인하고 저장을 누르세요.</small>
+<div id="dropArea"><strong id="resultStep">3　결과 파일을 이 창에 끌어 놓거나 선택하세요</strong>
+<small id="resultHelp"></small>
 <div class="row"><button id="gptChoose">결과 파일 선택</button><input id="gptFile" type="file" multiple accept=".json,.bin,application/json" hidden>
-<button id="gptPaste">직접 붙여넣기</button></div>
+<button id="gptPaste">코드 붙여넣기</button></div></div>
 <textarea id="gptRaw" aria-label="ChatGPT 결과" placeholder="ChatGPT의 코드 복사 버튼으로 복사한 내용을 붙여넣으세요." hidden></textarea>
 <div id="gptResult" role="status"></div>
 <button id="gptWithout" hidden>원본 없이 새 메시지만 저장</button>
@@ -567,9 +596,18 @@ function panel(open){
  if(viewingV2)open=false
  if(open&&el('channel').value&&!demo)setupCollector(el('channel').value)
  el('drawer').hidden=!open
+ el('welcome').hidden=viewingV2||open||!!data.size
  if(open&&typeof window!=='undefined')scrollBox().scrollTop=0
  el('manage').setAttribute('aria-expanded',String(open))
 }
+action('beginUpdate',()=>el('gptStart').onclick())
+action('openSaved',()=>el('restore').onclick())
+action('trySample',()=>el('sample').onclick())
+action('toggleFilters',()=>{
+ const box=el('filters')
+ box.hidden=!box.hidden
+ el('toggleFilters').setAttribute('aria-expanded',String(!box.hidden))
+})
 action('manage',()=>panel(el('drawer').hidden))
 function node(tag,txt,cls){
  const n=document.createElement(tag)
@@ -1044,6 +1082,9 @@ if(typeof window!=='undefined'){
  document.querySelector('main').addEventListener('scroll',onScroll,{passive:true})
 }
 function render(){
+ el('welcome').hidden=viewingV2||!el('drawer').hidden||!!data.size
+ const filtered=['author','start','end'].some(k=>el(k).value)
+ el('toggleFilters').textContent=filtered?'검색 필터 · 적용 중':'검색 필터'
  indexMentions()
  el('latest').hidden=mode==='dashboard'||!data.size
  for(const url of previewUrls)URL.revokeObjectURL(url)
@@ -1082,7 +1123,7 @@ function render(){
   dashboard(list,hits)
   return
  }
- if(!hits.length)list.append(node('div',data.size?'조건에 맞는 메시지가 없습니다. 필터를 초기화해 보세요.':'샘플로 연습하거나 저장한 보관함을 열어 보세요.','empty'))
+ if(!hits.length&&data.size)list.append(node('div','조건에 맞는 메시지가 없습니다. 검색 필터에서 초기화해 보세요.','empty'))
  let day='',previous=null
  for(const m of visible.slice(-limit)){
   if(day!==m.sent.slice(0,10)){
@@ -1346,6 +1387,7 @@ el('bundleInput').onchange=async function(){
 
 let folder=null, timer=null, running=false, pending=false, revision=0, lastSuccess=''
 function autoStatus(msg){
+ el('autoState').hidden=msg==='자동 백업 꺼짐'
  el('autoState').textContent=(folder?'자동 백업 · '+folder.name+' · ':'')+msg+(lastSuccess?'　마지막 성공 '+lastSuccess:'')
  el('autoStop').disabled=!folder
  el('autoNow').disabled=!folder||running
@@ -1458,6 +1500,11 @@ async function checkStorage(){
   el('stored').textContent='저장 불가 · 파일로 저장하세요'
  }
  el('forget').disabled=el('restore').disabled=!raw
+ el('openSaved').hidden=!raw
+ let stamp=''
+ try{if(raw)stamp=window.localStorage.getItem('SlackInMyCom.lastTime')}catch{}
+ el('savedTime').textContent=stamp?'최근 슬랙 업데이트 · '+stamp:'SlackInMyCom　 /　개인 보관함'
+ el('welcome').querySelector('h2').textContent=raw?'저장한 대화를 이어서 보세요':'어떤 대화를 가져올까요?'
  el('keep').disabled=!available||demo||!data.size
 }
 action('keep',async()=>{
@@ -1483,7 +1530,7 @@ action('forget',async()=>{
  if(!confirm('메시지 보관함을 삭제할까요? 오프라인 사본은 별도입니다. 화면의 목록과 원본 파일도 유지됩니다.'))return
  try{
   await storeArchive(await savedArchive(),null)
-  try{window.localStorage.removeItem('SlackInMyCom.lastUpdate')}catch{}
+  try{window.localStorage.removeItem('SlackInMyCom.lastUpdate');window.localStorage.removeItem('SlackInMyCom.lastTime')}catch{}
   if(folder)stopAuto()
   await checkStorage()
   say('메시지 보관함을 삭제했습니다. 사본 전체 삭제와 화면 비우기는 별도입니다.')
@@ -1506,7 +1553,8 @@ function stopInbox(state=gptState){
 function inboxLabel(){
  const job=gptState?.job
  const supported=typeof showDirectoryPicker==='function'
- el('resultStep').textContent=inboxFolder?'자동 저장이 안 되면 파일을 이 창에 끌어 놓으세요':'2　결과 파일을 이 창에 끌어 놓거나 선택하세요'
+ el('resultStep').textContent=job?'3　선택한 폴더에 다운로드하면 자동 저장됩니다':'3　받은 파일을 여기로 끌어 놓으세요'
+ el('resultHelp').textContent=job?'파일을 모두 받으세요. 자동 저장이 안 되면 아래에서 직접 선택하세요.':'받은 파일을 모두 선택하고 건수를 확인한 뒤 저장을 누르세요.'
  el('inboxPick').hidden=!supported
  el('inboxOff').hidden=!inboxFolder&&!rememberedInbox
  el('inboxReuse').hidden=!rememberedInbox||!!inboxFolder
@@ -1515,7 +1563,7 @@ function inboxLabel(){
  el('inboxNote').textContent=!supported?'폴더 자동 감지를 지원하지 않습니다. 아래에서 결과를 직접 가져오세요.':
   job?'대기 중 · '+inboxFolder.name+' 폴더에 '+job.ticket.name+' 파일을 받으세요. 함께 받은 .bin 원본도 같은 폴더에 받아 주세요. 이 창을 열어 두세요.':
   inboxFolder?'자동 저장 켜짐 · '+inboxFolder.name+' · 요청 복사 후 이 창을 열어 두세요.':
-  '결과를 내려받을 폴더를 고르면 이번 요청에 맞는 파일을 찾아 별도 확인 없이 저장합니다.'
+  '선택 사항 · 요청 전에 폴더를 고르면 자동으로 저장합니다.'
 }
 async function rememberInbox(handle){
  if(!fileDB)return
@@ -1652,11 +1700,13 @@ function gptChange(suggest){
  }
  const {key,from,to,valid}=gptScope()
  const ref=state.refs.get(key)
- el('gptHint').textContent=!valid?'대화 이름과 오늘까지의 날짜를 확인하세요.':
-  (latest?'마지막 보관일 '+latest:'처음에는 오늘만 조회합니다.')+' · 한국 시간 기준'+(ref?' · 기존 원문 링크 1개 포함':'')
+ el('gptHint').textContent=!valid?'대화 이름을 입력하고 날짜는 오늘까지로 설정하세요.':
+  (latest?'마지막 보관일 '+latest:'기간을 눌러 조회 날짜를 바꿀 수 있어요.')+(ref?' · 원문 링크 1개 포함':'')
  el('gptGo').disabled=el('gptSee').disabled=el('gptChoose').disabled=el('gptPaste').disabled=!valid
  state.ticket=valid&&inboxFolder?inboxTicket():null
  const linksOnly=el('linksOnly').checked
+ const period=from===to?(to===kstDay()?'오늘':to):from+' ~ '+to
+ el('rangeLabel').textContent=period+' (한국 시간) · '+(linksOnly?'파일명과 링크만':'원본 포함')+'　변경'
  const stored=[]
  if(valid&&!linksOnly&&ref){
   const room=slackIdentity(ref).room
@@ -1710,15 +1760,23 @@ action('gptStart',async()=>{
   const target=active||(dates.has(recent)?recent:'')||(dates.size===1?[...dates.keys()][0]:'')
   gptState={base,previous,dates,refs,attachments,version:0}
   el('linksOnly').checked=false
+  el('rangeOptions').open=false
   el('gptKind').value=collectorKind(target)
   el('gptRaw').hidden=el('gptText').hidden=true
   el('gptSee').textContent='요청문 보기'
   el('gptApply').textContent='새 메시지 저장'
-  el('gptWhere').textContent=viewingV2?'이 컴퓨터의 SQLite 보관함에 저장합니다.':'현재 목록과 기존 보관함을 합쳐 이 브라우저에 암호화 없이 저장합니다. 샘플은 제외합니다.'
+  el('gptWhere').textContent=viewingV2?'저장 위치 · 이 컴퓨터의 SQLite 보관함':'이 브라우저에 암호화 없이 저장합니다. 샘플은 제외됩니다.'
   gptKindChanged(target)
   el('gptBox').showModal()
+  el('gptBox').scrollTop=0
   if(!target)el('gptName').focus()
  }catch{say('보관함을 열지 못했습니다. 브라우저 저장 권한을 확인하세요.')}
+})
+for(const [id,days] of [['oneDay',1],['oneWeek',7]])action(id,()=>{
+ el('gptFrom').value=kstDay(Date.now()-(days-1)*86400000)
+ el('gptTo').value=kstDay()
+ gptChange(false)
+ el('rangeOptions').open=false
 })
 el('gptKind').onchange=()=>gptKindChanged()
 el('gptName').oninput=()=>gptChange(true)
@@ -1771,6 +1829,7 @@ function gptCheck(text,selected=[]){
    (!rows.length&&!plan.parts.size?'\n추가할 메시지가 없습니다.':''))
   state.preview={key,from,to,rows,copies,skipped,plan,selected}
   el('gptApply').disabled=!rows.length&&!plan.parts.size
+  if(!el('gptApply').disabled)el('gptApply').scrollIntoView({block:'nearest'})
  }catch(error){gptStatus(error.message,true)}
 }
 action('gptChoose',()=>el('gptFile').click())
@@ -1884,7 +1943,12 @@ async function applyGpt(){
   panel(false)
   el('channel').value=rows[0]?.channel||[...data.values()].find(m=>cleanName(m.channel)===key)?.channel||''
   showRecent()
-  try{window.localStorage.setItem('SlackInMyCom.lastUpdate',key)}catch{}
+  try{
+   window.localStorage.setItem('SlackInMyCom.lastUpdate',key)
+   const stamp=new Date().toLocaleString('ko-KR',{dateStyle:'medium',timeStyle:'short'})
+   window.localStorage.setItem('SlackInMyCom.lastTime',stamp)
+   el('savedTime').textContent='최근 슬랙 업데이트 · '+stamp
+  }catch{}
   dialog.close()
   const missing=preview.plan.needed.size-originals.size+preview.plan.unmatched
   say(key+' · 새 메시지 '+added+'건 저장 완료 · 중복 '+(skipped+rows.length-added)+'건 · 원본 '+stored+'개 연결'+
