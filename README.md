@@ -4,7 +4,7 @@ GPT에 연결된 Slack에서 사용자가 고른 메시지를 JSON 파일로 받
 
 ## Mac과 Windows에서 설치 없이 시작하기
 
-[SlackInMyCom.html](SlackInMyCom.html)을 내려받아 Chrome으로 여세요. [동료용 안내](START.txt)에 따라 슬랙 업데이트를 누르고 결과 파일을 창에 끌어 놓으면 됩니다. 폴더 자동 저장은 선택 사항입니다. HTML은 해당 브라우저에 저장하며 SQLite 보관함과 자동으로 동기화하지 않습니다.
+[SlackInMyCom.html](SlackInMyCom.html)을 내려받아 Chrome으로 여세요. [동료용 안내](START.txt)에 따라 첫 화면에 채널을 입력하고 **복사하고 ChatGPT 열기**를 누르세요. 붙여넣고 전송한 뒤 받은 파일을 한꺼번에 끌어 놓으세요. 이번 요청 번호와 조회 완료 표시가 일치하면 검증 후 바로 저장합니다. 날짜 변경, DM, 자동 저장은 입력칸 아래에서 선택합니다. 폴더 자동 저장은 선택 사항입니다. HTML은 해당 브라우저에 저장하며 SQLite 보관함과 자동으로 동기화하지 않습니다.
 
 ## 기존 Python 앱 실행
 
