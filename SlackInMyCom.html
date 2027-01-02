@@ -1,6 +1,6 @@
 <!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
-<title>SlackInMyCom · 메시지 보관함</title>
+<title>SlackInMyCom 2.0 · 바로 시작</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#252036;font:15px/1.65 system-ui,sans-serif}header{background:#332342;color:white;padding:22px 5%;font-size:21px;font-weight:750}main{max-width:1000px;margin:auto;padding:20px}h1{font-size:26px;margin:0 0 8px}p{margin:6px 0 16px;color:#56576d}section,article{background:white;border:1px solid #e2e3ea;border-radius:14px;padding:20px;margin:12px 0}button,input,select{font:inherit;border:1px solid #ccd0da;padding:9px 13px;background:white;border-radius:8px;color:inherit;min-width:0}button{cursor:pointer;font-weight:650}button:hover{background:#eef4f5}button:disabled{opacity:.48;cursor:default}#pick{background:#006958;color:white;border-color:#006958}.row{display:flex;flex-wrap:wrap;gap:9px;align-items:center}#q{flex:1;min-width:180px}small,#status{color:#146759}#status{margin-top:12px}article div{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}a{color:#006958}textarea{width:100%;height:130px}label{font-size:13px}#count{margin:14px 0;font-weight:bold}select{max-width:240px}
 details{background:#ede9f4;padding:14px 20px;border-radius:14px;margin:16px 0}summary{cursor:pointer;font-weight:700}details p{font-size:14px;margin:6px 0 12px}#forget{color:#98384a}button:focus-visible{outline:3px solid #008476}
@@ -179,6 +179,28 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 #gptWhere,#gptHint,#inboxNote{color:#625f75}
 #gptApply:disabled{display:none}
 #gptResult:not(:empty){padding:10px 0;font-weight:600}
+body:has(#welcome:not([hidden])){display:block;background:linear-gradient(150deg,#f1effa,#f5faf9);overflow:auto}
+body:has(#welcome:not([hidden])) aside,body:has(#welcome:not([hidden])) #tools> :not(#status){display:none}
+body:has(#welcome:not([hidden])) #tools{position:static;background:none;border:0;padding:0}
+body:has(#welcome:not([hidden])) main{padding:4vh 14px}
+#welcome{background:white;box-shadow:0 18px 65px #35225610;max-width:720px}
+#welcome .brand{display:flex;align-items:center;gap:10px;font-weight:750;margin-bottom:36px;color:#302342}
+.brand b{background:#302342;color:#adf9dd;border-radius:10px;padding:3px 11px;font-size:21px}
+.brand small{margin-left:auto}
+.quickBar,.quickLinks,#savedRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.quickBar{border:1px solid #c9c4d5;border-radius:14px;padding:7px 7px 7px 16px;color:#807590;font-size:22px}
+.quickBar:focus-within{box-shadow:0 0 0 3px #d4f3e9;border-color:#00765e}
+#quickName{min-width:110px;flex:1;border:0;outline:0;font-size:17px;padding:6px}
+#quickGo,#openSaved{background:#006958;color:white;padding:13px 18px;border-radius:10px}
+#quickNote{margin:10px 0 24px;font-size:13px;color:#605472}
+#welcome .quickLinks button{border:0;color:#49365d;background:#f4f2f9;font-size:13px}
+#savedRow{justify-content:space-between;border-top:1px solid #e8e4ef;margin-top:24px;padding-top:20px;font-size:14px}
+#gptBox.quick #quickReturn~*:not(#dropArea,#gptResult,#gptApply,#gptWithout,#gptSent,#gptWhere,#gptRaw){display:none}
+#quickReturn{background:#f5f4fa;padding:14px;border-radius:12px;margin:14px 0;overflow-wrap:anywhere}
+#quickReturn button{display:block;margin-top:8px}
+#gptBox.quick #dropArea{padding:28px 16px;text-align:center}
+#gptBox.quick #dropArea .row{justify-content:center}
+@media(max-width:540px){#quickGo{width:100%}.quickBar{padding:10px}}
 </style>
 <aside><header><b>S</b>SlackInMyCom</header><div id="views"><button id="dashboard">대시보드</button><button id="all">대화</button><button id="stars">☆ 즐겨찾기</button><button id="files">첨부파일</button><button id="imageFailures">이미지 수집 실패</button></div><h2>내 대화</h2><nav id="channels" aria-label="대화 목록">
 <div id="allConversations"></div>
@@ -208,10 +230,16 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 <div id="matchNav" hidden><button id="prevHit" title="Enter">↑ 이전</button><button id="nextHit" title="Shift + Enter">↓ 다음</button><span id="hitNo" aria-live="polite"></span></div>
 </div>
 <section id="welcome">
-<small id="savedTime">SlackInMyCom　 /　개인 보관함</small>
-<h2>어떤 대화를 가져올까요?</h2>
-<p>ChatGPT에 연결된 Slack에서 필요한 대화만 가져오세요.<br>한 번 저장하면 다음부터는 이 컴퓨터에서 바로 검색할 수 있어요.</p>
-<div class="row"><button id="openSaved" hidden>보관함 열기</button><button id="beginUpdate">슬랙 업데이트</button><button id="trySample">샘플로 연습</button></div>
+<div class="brand"><b>S</b> SlackInMyCom <small>2.0　바로 시작</small></div>
+<h2>어떤 채널을 가져올까요?</h2>
+<p>채널 이름을 입력하면 ChatGPT에 보낼 요청을 복사해 드려요.</p>
+<form id="quickForm">
+<div class="quickBar"><span>#</span><input id="quickName" maxlength="120" aria-label="채널 이름" placeholder="채널 이름 입력" required autocomplete="off">
+<button id="quickGo" type="submit">복사하고 ChatGPT 열기 ↗</button></div>
+<div id="quickNote" role="status">오늘 · 한국 시간 · 첨부 원본 포함</div>
+</form>
+<div class="quickLinks"><button id="beginUpdate">날짜 변경 · DM · 자동 저장</button><button id="trySample">샘플 보기</button><button id="homeFiles">파일 · 보관함</button></div>
+<div id="savedRow" hidden><span id="savedTime"></span><button id="openSaved" hidden>보관함 열기 →</button></div>
 </section>
 <div id="drawer" hidden><section><h2>필요한 대화를 내 컴퓨터에서 찾아보세요</h2>
 <p>처음이라면 샘플로 연습해 보세요. 이전 기록에 이어서 받으려면 아래 보관함을 먼저 열고 채널을 선택하세요.</p>
@@ -255,6 +283,7 @@ nav .direct[aria-pressed=true] small{color:#5f4a73}
 </main>
 <dialog id="gptBox" aria-labelledby="gptTitle">
 <div class="row"><h2 id="gptTitle">슬랙 업데이트</h2><button id="gptClose" style="margin-left:auto">닫기</button></div>
+<div id="quickReturn" hidden><strong id="quickTarget"></strong><button id="quickEdit">요청 설정 보기</button></div>
 <strong class="step">1　대화 선택</strong>
 <div class="row"><label>종류<select id="gptKind"><option value="channel">채널</option><option value="dm">개인 DM</option><option value="group">단체 DM</option></select></label>
 <label style="flex:2">대화 이름 또는 ID<input id="gptName" list="gptKnown" autocomplete="off" maxlength="120"><datalist id="gptKnown"></datalist></label></div>
@@ -600,7 +629,46 @@ function panel(open){
  if(open&&typeof window!=='undefined')scrollBox().scrollTop=0
  el('manage').setAttribute('aria-expanded',String(open))
 }
-action('beginUpdate',()=>el('gptStart').onclick())
+action('homeFiles',()=>panel(true))
+action('beginUpdate',async()=>{
+ await el('gptStart').onclick()
+ if(gptState&&el('quickName').value.trim()){
+  el('gptKind').value='channel'
+  gptKindChanged(el('quickName').value.trim())
+ }
+ el('rangeOptions').open=true
+})
+function quickView(on){
+ el('gptBox').classList?.toggle('quick',on)
+ el('quickReturn').hidden=!on
+}
+action('quickEdit',()=>quickView(false))
+el('quickForm').onsubmit=async event=>{
+ event.preventDefault()
+ const name=el('quickName').value.trim().replace(/^#/,'')
+ if(!name||/[<>#@\s]/.test(name))return el('quickNote').textContent='공백 없이 채널 이름만 입력해 주세요. DM은 아래 메뉴에서 선택하세요.'
+ const go=el('quickGo')
+ if(go.disabled)return
+ go.disabled=true
+ try{
+  await el('gptStart').onclick()
+  if(!gptState)return
+  el('gptKind').value='channel'
+  gptKindChanged(name)
+  const scope=gptScope()
+  if(!scope.valid)return
+  const state=gptState
+  state.quick=state.ticket||inboxTicket()
+  if(!state.ticket)el('gptText').value=gptPrompt(name,scope.from,scope.to,state.refs.get(name),state.quick,false,state.stored)
+  el('quickTarget').textContent='#'+name+' · '+scope.from+(scope.to===scope.from?'':' ~ '+scope.to)
+  quickView(true)
+  await el('gptGo').onclick()
+  if(gptState===state&&el('gptText').hidden&&!state.job){
+   el('resultStep').textContent='다운로드한 파일을 여기에 놓으세요'
+   el('resultHelp').textContent='이번 요청과 일치하는 결과는 검사 후 바로 저장됩니다.'
+  }
+ }finally{go.disabled=false}
+}
 action('openSaved',()=>el('restore').onclick())
 action('trySample',()=>el('sample').onclick())
 action('toggleFilters',()=>{
@@ -1500,11 +1568,18 @@ async function checkStorage(){
   el('stored').textContent='저장 불가 · 파일로 저장하세요'
  }
  el('forget').disabled=el('restore').disabled=!raw
- el('openSaved').hidden=!raw
+ el('savedRow').hidden=el('openSaved').hidden=!raw
  let stamp=''
  try{if(raw)stamp=window.localStorage.getItem('SlackInMyCom.lastTime')}catch{}
  el('savedTime').textContent=stamp?'최근 슬랙 업데이트 · '+stamp:'SlackInMyCom　 /　개인 보관함'
- el('welcome').querySelector('h2').textContent=raw?'저장한 대화를 이어서 보세요':'어떤 대화를 가져올까요?'
+ try{
+  const recent=window.localStorage.getItem('SlackInMyCom.lastUpdate')
+  if(raw&&recent&&collectorKind(recent)==='channel'&&!el('quickName').value)el('quickName').value=recent
+ }catch{}
+ el('quickName').oninput=()=>{
+  el('quickNote').textContent='기존 대화는 마지막 보관일부터, 새 대화는 오늘부터 · 원본 포함'
+ }
+ el('quickName').oninput()
  el('keep').disabled=!available||demo||!data.size
 }
 action('keep',async()=>{
@@ -1685,6 +1760,8 @@ function gptScope(){
 function gptChange(suggest){
  const state=gptState
  if(!state)return
+ state.quick=null
+ quickView(false)
  stopInbox(state)
  inboxLabel()
  state.version++
@@ -1720,6 +1797,7 @@ function gptChange(suggest){
    if(stored.length===10)break
   }
  }
+ state.stored=stored
  if(stored.length)el('gptHint').textContent+=' · 보관된 첨부 글 '+stored.length+'건 제외'
  el('gptText').value=valid?gptPrompt(key,from,to,ref,state.ticket,linksOnly,stored):''
 }
@@ -1807,6 +1885,7 @@ action('gptGo',async()=>{
   catch{copy=null}
  }
  if(!copy){
+  quickView(false)
   t.hidden=false;t.select();el('gptSee').textContent='요청문 접기'
   notice.textContent='복사 권한이 없습니다. 요청문을 선택해 Ctrl+C 또는 ⌘C로 복사하세요.'
  }
@@ -1867,7 +1946,12 @@ async function readGptFiles(selected){
  if(file.size>32*1024*1024)return gptStatus('32 MiB 이하 파일을 선택하세요.',true)
  try{
   const text=await file.text()
-  if(state===gptState&&state.version===version)gptCheck(text,selected)
+  if(state!==gptState||state.version!==version)return
+  gptCheck(text,selected)
+  if(state.quick&&state.preview&&!el('gptApply').disabled&&text.trim().startsWith('{')){
+   const doc=JSON.parse(text.trim())
+   if(doc.requestId===state.quick.id&&doc.complete===true)return applyGpt()
+  }
  }catch{if(state===gptState&&state.version===version)gptStatus('파일을 읽지 못했습니다. 다시 선택하세요.',true)}
 }
 action('gptPaste',()=>{
@@ -1943,6 +2027,7 @@ async function applyGpt(){
   panel(false)
   el('channel').value=rows[0]?.channel||[...data.values()].find(m=>cleanName(m.channel)===key)?.channel||''
   showRecent()
+  el('quickName').value=collectorKind(key)==='channel'?key:''
   try{
    window.localStorage.setItem('SlackInMyCom.lastUpdate',key)
    const stamp=new Date().toLocaleString('ko-KR',{dateStyle:'medium',timeStyle:'short'})
