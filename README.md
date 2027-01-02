@@ -1,5 +1,7 @@
 # SlackInMyCom
 
+[처음 사용자 안내](Guide.md) · [시스템 점검과 개선 순서](Review.md)
+
 GPT에 연결된 Slack에서 사용자가 고른 메시지를 JSON 파일로 받아 내 컴퓨터에서 검색하는 데스크톱 앱입니다.
 
 ## Mac과 Windows에서 설치 없이 시작하기
